@@ -61,7 +61,6 @@ class IpcBinder(private val uiUid: Int, private val dataDir: String) : Binder() 
                 }
                 reply?.writeNoException()
                 reply?.writeLong(f.length())
-
                 if (reply != null) pfd.writeToParcel(reply, android.os.Parcelable.PARCELABLE_WRITE_RETURN_VALUE) else pfd.close()
             }
             Protocol.TX_SEND_FILES -> {
@@ -143,7 +142,6 @@ class IpcBinder(private val uiUid: Int, private val dataDir: String) : Binder() 
             val str = String::class.java
             val bundle = Bundle::class.java
             val methods = provider.javaClass.methods.filter { it.name == "call" }
-
             val (call, args) = methods.firstNotNullOfOrNull { m ->
                 val shell = AttributionSource.Builder(Process.myUid()).setPackageName("com.android.shell").build()
                 when (m.parameterTypes.toList()) {

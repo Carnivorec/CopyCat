@@ -29,7 +29,6 @@ class MainActivity : ComponentActivity() {
         setContent {
             Root(model, pendingInvite.value, { pendingInvite.value = null }, openPage.value, { openPage.value = null })
         }
-
         if (savedInstanceState == null && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
         }

@@ -13,19 +13,14 @@ use super::files::{InFile, cancel_msg};
 use crate::{CoreError, NodeEvent, Result, TransferId, TransferState, now_ms};
 
 const ASK_TIMEOUT: Duration = Duration::from_secs(20);
-
 const RETRY_EVERY: Duration = Duration::from_secs(15);
-
 const FETCH_TTL: Duration = Duration::from_secs(10 * 60);
-
 const MAX_FETCHES: usize = 16;
 
 pub(super) struct Fetch {
     reps: Vec<u32>,
-
     apply: bool,
     tried: HashSet<DeviceId>,
-
     asking: Option<(DeviceId, Instant)>,
     transfer: Option<TransferId>,
     last_ask: Instant,
@@ -142,7 +137,6 @@ impl Actor {
         for w in f.waiters {
             let _ = w.send(Err(CoreError::InvalidState(reason)));
         }
-
         if f.apply
             && let Some(item) = self.engine.item(&id).cloned()
             && self.engine.is_current(&item)
@@ -327,7 +321,6 @@ impl Actor {
             }
             self.fetch_next(id).await;
         }
-
         for id in retry {
             if let Some(f) = self.fetches.map.get_mut(&id) {
                 f.tried.clear();

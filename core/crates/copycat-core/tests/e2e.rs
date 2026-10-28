@@ -87,10 +87,8 @@ struct Pair {
 fn cfg(name: &str, platform: Platform, path: PathPref) -> NodeConfig {
     let mut c = NodeConfig::new(name, platform);
     c.tuning.path = path;
-
     c.lan.port = 0;
     c.lan.loopback_for_tests = true;
-
     c.lan.discovery = false;
     c.cache_dir = temp_dir("cache");
     c
@@ -162,7 +160,6 @@ async fn pair_and_sync_both_ways() {
 
     p.a.copy(text("来自台式机的问候")).await.unwrap();
     let item = wait_apply(&mut p.rb, "来自台式机的问候").await;
-
     assert!(p.b.is_echo(item.reps[0].hash).await.unwrap());
 
     p.b.copy(text("手机上复制的验证码 482913")).await.unwrap();
@@ -175,13 +172,11 @@ async fn pair_and_sync_both_ways() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn offline_device_catches_up_via_mailbox() {
     let mut p = setup_pair().await;
-
     p.b.shutdown().await;
     drop(p.rb);
     wait_for(&mut p.ra, "A 发现 B 离线", |e| matches!(e, NodeEvent::PeerDown(_)).then_some(())).await;
 
     p.a.copy(text("B 离线时复制的内容")).await.unwrap();
-
     tokio::time::sleep(Duration::from_millis(300)).await;
     p.a.shutdown().await;
 
@@ -240,7 +235,6 @@ async fn device_leaves_group() {
     let members = p.a.members().await.unwrap();
     assert!(members.iter().all(|m| m.id != b_id), "A 的名册里仍有 B");
     assert!(p.b.copy(text("x")).await.is_err(), "退出后不能再发送");
-
     assert_eq!(p.b.leave_group().await.unwrap(), copycat_core::LeaveReport { peers: 0, relay: false });
 }
 
@@ -327,7 +321,6 @@ async fn relay_added_later_reaches_other_devices() {
     assert_eq!(b.status().await.unwrap().relay_addr.as_deref(), Some(relay.as_str()));
     wait_for(&mut ra, "A 连上中转", |e| matches!(e, NodeEvent::RelayConnected).then_some(())).await;
     wait_for(&mut rb, "B 连上中转", |e| matches!(e, NodeEvent::RelayConnected).then_some(())).await;
-
     assert!(a.relay_secret().await.unwrap().is_some());
     assert!(b.relay_secret().await.unwrap().is_none());
 
@@ -378,7 +371,6 @@ async fn pair_and_sync_over_tcp_only() {
 async fn lan_direct_keeps_syncing_without_relay() {
     let mut p = setup_pair().await;
     let (a_id, b_id) = (p.a.id(), p.b.id());
-
     wait_for(&mut p.ra, "A 建立局域网直连", |e| {
         matches!(e, NodeEvent::LanPath { peer, up: true } if *peer == b_id).then_some(())
     })
@@ -460,7 +452,6 @@ async fn lan_loss_falls_back_to_relay() {
         matches!(e, NodeEvent::LanPath { peer, up: true } if *peer == b_id).then_some(())
     })
     .await;
-
     p.b.shutdown().await;
     drop(p.rb);
     wait_for(&mut p.ra, "A 发现局域网断开", |e| matches!(e, NodeEvent::LanPath { up: false, .. }).then_some(())).await;
@@ -710,7 +701,6 @@ async fn large_clipboard_content_is_fetched() {
     .expect("B 应收到条目的元数据");
     assert!(!stub.is_complete());
     assert!(!p.b.fetch_item(id2).await.unwrap().is_complete(), "关闭图片拉取时按需拉取也不下载图片");
-
     p.b.set_options(copycat_core::Options { fetch_images: true, ..opts }).await;
     let full = p.b.fetch_item(id2).await.unwrap();
     assert_eq!(full.reps[0].inline.as_deref(), Some(&png2[..]));
@@ -834,7 +824,6 @@ async fn clear_history_everywhere() {
     .await
     .expect("B 的历史应被清空");
     assert!(p.a.history().await.unwrap().is_empty());
-
     p.b.resumed(Duration::from_secs(60)).await;
     p.a.copy(text("新的内容")).await.unwrap();
     wait_apply(&mut p.rb, "新的内容").await;
@@ -861,17 +850,14 @@ async fn lan_handshake_from_stranger_is_rejected() {
             let mut c = ep.connect(addr, Duration::from_secs(3)).await.unwrap();
             let (_init, m1) = Initiator::start(&who, &a_dh, &session_prologue(&group, PathKind::Lan)).unwrap();
             c.write.send(&PeerFrame { session_id: 7, kind: Some(Kind::HandshakeInit(m1)) }).await.unwrap();
-
             if let Ok(Ok(Some(f))) = tokio::time::timeout(Duration::from_secs(3), c.read.recv::<PeerFrame>()).await {
                 panic!("陌生设备不应得到回应：{:?}", f.kind.map(|k| std::mem::discriminant(&k)));
             }
         }
     };
     attempt(DeviceIdentity::generate().unwrap(), group).await;
-
     let b_identity = store(&p.b_db).load_identity().unwrap().unwrap();
     attempt(b_identity, [9; 32]).await;
-
     let mut rb = p.rb;
     p.a.copy(text("仍然正常")).await.unwrap();
     wait_apply(&mut rb, "仍然正常").await;

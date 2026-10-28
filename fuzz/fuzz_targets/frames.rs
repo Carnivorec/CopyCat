@@ -26,7 +26,6 @@ fuzz_target!(|data: &[u8]| {
                     decode_all(&f);
                 }
                 Ok(None) => {
-
                     assert!(d.pending() <= MAX_CONTROL_FRAME + 4);
                     break;
                 }

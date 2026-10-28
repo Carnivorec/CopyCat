@@ -10,9 +10,7 @@ use copycat_transport::lan::{LanConn, LanEndpoint};
 use tokio::sync::mpsc;
 
 const DIAL_TIMEOUT: Duration = Duration::from_millis(1500);
-
 const CONN_QUEUE: usize = 1024;
-
 const WRITE_STALL: Duration = Duration::from_secs(30);
 
 pub(crate) enum LanIn {
@@ -49,7 +47,6 @@ pub(crate) fn spawn_discovery_loop(d: Arc<Discovery>, out: mpsc::Sender<LanIn>) 
         loop {
             let r = tokio::select! {
                 r = d.recv(&mut buf) => r,
-
                 () = out.closed() => break,
             };
             match r {
@@ -59,7 +56,6 @@ pub(crate) fn spawn_discovery_loop(d: Arc<Discovery>, out: mpsc::Sender<LanIn>) 
                         break;
                     }
                 }
-
                 Err(_) if !out.is_closed() => tokio::time::sleep(Duration::from_millis(200)).await,
                 Err(_) => break,
             }
@@ -111,7 +107,6 @@ async fn run_conn(conn_id: u64, c: LanConn, dialed: Option<DeviceId>, out: mpsc:
                 break;
             }
         }
-
         wconn.close(0u32.into(), b"");
     });
     while let Ok(Some(frame)) = read.recv::<PeerFrame>().await {

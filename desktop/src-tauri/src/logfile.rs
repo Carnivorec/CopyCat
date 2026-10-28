@@ -41,7 +41,6 @@ impl LogFile {
         if let Ok(f) = reopened {
             self.file = f;
         }
-
         self.size = 0;
         if let Some(e) = failed {
             let _ = writeln!(self, "（上一份日志没能改名为 copycat.log.old：{e}，已清空重写）");

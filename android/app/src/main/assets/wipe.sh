@@ -2,7 +2,6 @@
 
 supervisors() {
     for d in /proc/[0-9]*; do
-
         case ${d#/proc/} in *[!0-9]*) continue ;; esac
         [ "$(tr '\0' ' ' 2>/dev/null < $d/cmdline)" = "sh /data/adb/copycat/copycatd.sh supervise " ] && echo ${d#/proc/}
     done

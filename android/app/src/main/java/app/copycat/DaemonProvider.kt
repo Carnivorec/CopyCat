@@ -16,7 +16,6 @@ class DaemonProvider : ContentProvider() {
         when (method) {
             Protocol.METHOD_ATTACH -> extras?.getBinder(Protocol.EXTRA_BINDER)?.let(DaemonClient::onAttached)
             Protocol.METHOD_TRANSFER -> extras?.getString(Protocol.EXTRA_JSON)?.let { Notifier.transfer(context!!, it) }
-
             Protocol.METHOD_REMOVED -> extras?.getStringArray(Protocol.EXTRA_PATHS)?.let { MediaScannerConnection.scanFile(context!!.applicationContext, it, null, null) }
         }
         return null

@@ -27,9 +27,7 @@ const MAX_AUTH_OPS: usize = 512;
 pub struct Limits {
     pub max_unauth: usize,
     pub auth_timeout: Duration,
-
     pub conns_per_ip_per_min: u32,
-
     pub msg_rate: f64,
     pub msg_burst: f64,
     pub mailbox_per_device: usize,
@@ -39,7 +37,6 @@ pub struct Limits {
     pub tickets_per_device: usize,
     pub pair_session_ttl: Duration,
     pub tuning: Tuning,
-
     pub tcp_listen: Option<SocketAddr>,
 }
 
@@ -65,7 +62,6 @@ impl Default for Limits {
 
 const CLIENT_QUEUE: usize = 512;
 const MAX_MSG_ID: usize = 32;
-
 const WRITE_STALL: Duration = Duration::from_secs(45);
 
 struct Client {
@@ -106,7 +102,6 @@ struct State {
 struct Shared {
     state: Mutex<State>,
     limits: Limits,
-
     public: [u8; 32],
     group: [u8; 32],
     data: Option<DataDir>,
@@ -115,7 +110,6 @@ struct Shared {
 
 pub struct RelayServer {
     endpoint: quinn::Endpoint,
-
     tcp: std::net::TcpListener,
     tls: TlsAcceptor,
     shared: Arc<Shared>,
@@ -170,7 +164,6 @@ impl RelayServer {
 
     fn start(listen: SocketAddr, key: &RelayKey, state: State, data: Option<DataDir>, limits: Limits) -> Result<Self> {
         let cert = key.cert()?;
-
         let mut attempt = 0;
         let (endpoint, tcp) = loop {
             let endpoint = quinn::Endpoint::server(tls::server_config(&cert, &limits.tuning)?, listen)?;
@@ -419,7 +412,6 @@ impl Shared {
             return Err("名册操作过多".into());
         }
         let mut st = self.lock();
-
         let known = st.roster.as_ref().is_some_and(|r| r.is_member(&id));
         if !known && !a.roster_ops.is_empty() {
             self.merge_roster(&mut st, &a.roster_ops);
@@ -427,7 +419,6 @@ impl Shared {
         let roster = st.roster.as_ref().ok_or("服务器还没有设备组名册")?;
         let member = roster.member(&id).ok_or("设备不在名册中或已被吊销")?;
         relay_auth::verify(&member.sign_pub, nonce, &self.public, binding, &a.signature).map_err(|e| e.to_string())?;
-
         Ok(id)
     }
 
@@ -470,7 +461,6 @@ impl Shared {
                     },
                     _ = closer.closed() => break,
                 };
-
                 let ok = tokio::select! {
                     r = tokio::time::timeout(WRITE_STALL, w.send(&m)) => matches!(r, Ok(Ok(()))),
                     _ = closer.closed() => false,
@@ -617,7 +607,6 @@ impl Shared {
                 let q = st.mailbox.entry(to).or_default();
                 q.retain(|m| !(m.from == me && m.msg_id == mail.msg_id));
                 q.push_back(mail);
-
                 while q.len() > limit {
                     q.pop_front();
                 }
@@ -679,7 +668,6 @@ impl Shared {
         {
             warn!(error = %e, "保存名册失败");
         }
-
         let revoked: Vec<DeviceId> = st.online.keys().filter(|id| !roster.is_member(id)).copied().collect();
         for id in &revoked {
             if let Some(c) = st.online.remove(id) {

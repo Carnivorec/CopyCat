@@ -6,7 +6,6 @@ use crate::hlc::Hlc;
 
 pub const MAX_REPS: usize = 8;
 pub const MAX_MIME_LEN: usize = 128;
-
 pub const MAX_REP_SIZE: u64 = 64 * 1024 * 1024 * 1024;
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -20,7 +19,6 @@ pub struct Rep {
     pub mime: String,
     pub size: u64,
     pub hash: [u8; 32],
-
     pub inline: Option<Vec<u8>>,
 }
 
@@ -34,7 +32,6 @@ impl Rep {
 pub struct ClipItem {
     pub id: [u8; 16],
     pub origin: DeviceId,
-
     pub seq: u64,
     pub hlc: Hlc,
     pub reps: Vec<Rep>,

@@ -1,7 +1,6 @@
 pub const MIME_TEXT: &str = "text/plain";
 pub const MIME_HTML: &str = "text/html";
 pub const MIME_PNG: &str = "image/png";
-
 pub const MIME_FILES: &str = "application/x-copycat-files";
 
 pub const MAX_PIXELS: u64 = 100_000_000;
@@ -9,13 +8,9 @@ pub const MAX_PIXELS: u64 = 100_000_000;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
     pub reps: Vec<(String, Vec<u8>)>,
-
     pub sensitive: bool,
-
     pub ours: bool,
-
     pub files: Vec<String>,
-
     pub owner_exe: Option<String>,
 }
 
@@ -76,7 +71,6 @@ pub fn cf_html_build(fragment: &str) -> Vec<u8> {
     };
     const PRE: &str = "<html><body>\r\n<!--StartFragment-->";
     const POST: &str = "<!--EndFragment-->\r\n</body></html>";
-
     let header_template = "Version:0.9\r\nStartHTML:0000000000\r\nEndHTML:0000000000\r\nStartFragment:0000000000\r\nEndFragment:0000000000\r\n";
     let start_html = header_template.len();
     let start_frag = start_html + PRE.len();
@@ -124,7 +118,6 @@ fn extract(px: u32, (mask, shift): (u32, u32)) -> u8 {
         return 0;
     }
     let v = u64::from((px & mask) >> shift);
-
     let span = 32 - (mask >> shift).leading_zeros();
     if span >= 8 { (v >> (span - 8)).min(255) as u8 } else { (v * 255 / ((1u64 << span) - 1)).min(255) as u8 }
 }
@@ -164,7 +157,6 @@ pub fn dib_to_rgba(dib: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     if !matches!(bitcount, 24 | 32) {
         return None;
     }
-
     data_off += clr_used as usize * 4;
 
     let stride = (w as usize * bitcount as usize).div_ceil(32) * 4;
@@ -198,7 +190,6 @@ pub fn dib_to_rgba(dib: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
             rgba[o..o + 4].copy_from_slice(&[r, g, b, a]);
         }
     }
-
     if !any_alpha {
         for px in rgba.as_chunks_mut::<4>().0 {
             px[3] = 255;
@@ -376,7 +367,6 @@ mod tests {
         huge.extend_from_slice(&32u16.to_le_bytes());
         huge.extend_from_slice(&[0u8; 24]);
         assert!(dib_to_rgba(&huge).is_none(), "超大尺寸必须拒绝");
-
         let mut short = huge.clone();
         short[4..8].copy_from_slice(&10i32.to_le_bytes());
         short[8..12].copy_from_slice(&10i32.to_le_bytes());

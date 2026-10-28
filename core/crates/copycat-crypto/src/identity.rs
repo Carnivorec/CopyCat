@@ -9,7 +9,6 @@ use zeroize::Zeroizing;
 use crate::{CryptoError, Result, kdf, random};
 
 pub const DEVICE_ID_LEN: usize = copycat_proto::DEVICE_ID_LEN;
-
 pub const SECRET_LEN: usize = 64;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

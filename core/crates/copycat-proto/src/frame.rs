@@ -2,7 +2,6 @@ use bytes::{Buf, BufMut, Bytes, BytesMut};
 use thiserror::Error;
 
 pub const MAX_CONTROL_FRAME: usize = 64 * 1024;
-
 pub const MAX_DATA_FRAME: usize = 1024 * 1024 + 4096;
 
 const HEADER_LEN: usize = 4;

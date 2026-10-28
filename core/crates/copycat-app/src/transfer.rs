@@ -8,7 +8,6 @@ use crate::Res;
 use crate::dto::platform_str;
 
 pub const MAX_SEND_FILES: usize = 10_000;
-
 const LIST_FILES: usize = 20;
 
 #[derive(Serialize, Clone, Debug)]
@@ -26,22 +25,18 @@ pub struct TransferDto {
     pub device: String,
     pub platform: &'static str,
     pub outgoing: bool,
-
     pub kind: &'static str,
-
     pub files: Vec<FileDto>,
     pub count: usize,
     pub text: Option<String>,
     pub total: u64,
     pub done: u64,
     pub rate: u64,
-
     pub state: &'static str,
     pub error: Option<String>,
     pub lan: bool,
     pub dir: Option<String>,
     pub saved: Vec<String>,
-
     pub saved_dirs: Vec<bool>,
     pub time: u64,
     pub finished: Option<u64>,
@@ -159,13 +154,11 @@ pub fn first_link(text: &str) -> Option<&str> {
     let lower = text.to_ascii_lowercase();
     let start = [lower.find("https://"), lower.find("http://")].into_iter().flatten().min()?;
     let rest = &text[start..];
-
     let end = rest
         .char_indices()
         .find(|(_, c)| c.is_whitespace() || "<>\"'`".contains(*c) || !c.is_ascii())
         .map_or(rest.len(), |(i, _)| i);
     let link = rest[..end].trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}']);
-
     (link.len() > link.find("://")? + 3).then_some(link)
 }
 

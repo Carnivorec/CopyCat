@@ -41,7 +41,6 @@ pub struct DeviceRecord {
     pub name: String,
     pub platform: Platform,
     pub created_at_ms: u64,
-
     raw: Vec<u8>,
 }
 
@@ -69,7 +68,6 @@ impl DeviceRecord {
         let body = RecordBody::decode(signed.body.as_slice())?;
         let sign_pub: [u8; 32] = body.sign_pub.as_slice().try_into().map_err(|_| CryptoError::BadKey)?;
         let dh_pub: [u8; 32] = body.dh_pub.as_slice().try_into().map_err(|_| CryptoError::BadKey)?;
-
         if body.name != sanitize_name(&body.name) {
             return Err(CryptoError::Malformed("设备名含非法字符或过长"));
         }
@@ -110,7 +108,7 @@ mod tests {
     #[test]
     fn issue_and_verify() {
         let id = DeviceIdentity::generate().unwrap();
-        let r = DeviceRecord::issue(&id, "主人的台式机", Platform::Windows, 1).unwrap();
+        let r = DeviceRecord::issue(&id, "示例台式机", Platform::Windows, 1).unwrap();
         assert_eq!(r.id, id.id());
         assert_eq!(r.dh_pub, id.dh_public());
         let again = DeviceRecord::verify(r.raw()).unwrap();
@@ -122,7 +120,6 @@ mod tests {
         let id = DeviceIdentity::generate().unwrap();
         let r = DeviceRecord::issue(&id, "pc", Platform::Windows, 1).unwrap();
         let mut raw = r.raw().to_vec();
-
         for i in 0..raw.len() {
             raw[i] ^= 0x40;
             assert!(DeviceRecord::verify(&raw).is_err(), "篡改第 {i} 字节未被发现");

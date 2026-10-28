@@ -27,7 +27,6 @@ data class Clip(
     val chars: Int,
     val hasImage: Boolean,
     val size: Long,
-
     val pending: Boolean = false,
 )
 
@@ -45,11 +44,9 @@ data class Settings(
     val openSharedLinks: Boolean = true,
     val sendHotkey: String = "",
     val relayConfirmMb: Int = 50,
-
     val screenshots: Boolean = false,
     val screenshotTools: List<String> = emptyList(),
     val historyDays: Int = 1,
-
     val screenshotKeepDays: Int = 0,
     val screenshotMaxCount: Int = 0,
     val screenshotMaxMb: Int = 0,
@@ -79,7 +76,6 @@ data class Transfer(
     val deviceId: String,
     val device: String,
     val outgoing: Boolean,
-
     val kind: String,
     val files: List<Pair<String, Long>>,
     val count: Int,
@@ -94,7 +90,6 @@ data class Transfer(
     val saved: List<String>,
     val time: Long,
     val finished: Long?,
-
     val savedDirs: List<Boolean> = emptyList(),
 ) {
     val running get() = state !in setOf("done", "failed", "cancelled")

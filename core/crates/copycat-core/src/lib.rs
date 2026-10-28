@@ -50,24 +50,18 @@ pub struct NodeConfig {
     pub platform: Platform,
     pub tuning: Tuning,
     pub engine: EngineConfig,
-
     pub mailbox_ttl_secs: u32,
     pub lan: LanConfig,
-
     pub relay_enabled: bool,
     pub options: Options,
-
     pub cache_dir: PathBuf,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Options {
     pub fetch_images: bool,
-
     pub fetch_max: u64,
-
     pub accept_screenshots: bool,
-
     pub history_days: u32,
 }
 
@@ -92,15 +86,10 @@ impl Options {
 #[derive(Clone, Debug)]
 pub struct LanConfig {
     pub enabled: bool,
-
     pub port: u16,
-
     pub loopback_for_tests: bool,
-
     pub discovery: bool,
-
     pub discovery_port: u16,
-
     pub discovery_targets: Vec<std::net::SocketAddr>,
 }
 
@@ -136,25 +125,18 @@ impl NodeConfig {
 #[derive(Clone, Debug, PartialEq)]
 pub enum NodeEvent {
     Apply(ClipItem),
-
     HistoryChanged,
     PeerUp(DeviceId),
     PeerDown(DeviceId),
-
     LanPath { peer: DeviceId, up: bool },
     RelayConnected,
     RelayDisconnected(String),
-
     RelayChanged,
-
     PairRequest { name: String, platform: Platform, sas: String },
     Paired(DeviceId),
     RosterChanged,
-
     Revoked,
-
     Transfer(TransferInfo),
-
     SharedText { from: DeviceId, text: String },
 }
 
@@ -167,16 +149,13 @@ pub struct OutgoingFile {
 #[derive(Debug)]
 pub enum FileSource {
     Path(PathBuf),
-
     Open(std::fs::File),
-
     Memory(Vec<u8>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TransferKind {
     Files,
-
     Screenshot,
 }
 
@@ -185,9 +164,7 @@ pub type TransferId = [u8; 16];
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TransferState {
     Preparing,
-
     Waiting,
-
     Asking,
     Active,
     Done,
@@ -207,18 +184,13 @@ pub struct TransferInfo {
     pub peer: DeviceId,
     pub outgoing: bool,
     pub kind: TransferKind,
-
     pub files: Vec<(String, u64)>,
-
     pub text: Option<String>,
     pub total: u64,
     pub done: u64,
-
     pub rate: u64,
     pub state: TransferState,
-
     pub lan: bool,
-
     pub dir: Option<PathBuf>,
     pub saved: Vec<PathBuf>,
     pub created_ms: u64,
@@ -228,25 +200,20 @@ pub struct TransferInfo {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PeerStatus {
     pub id: DeviceId,
-
     pub relay: bool,
-
     pub lan: bool,
-
     pub screenshots: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LeaveReport {
     pub peers: usize,
-
     pub relay: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NodeStatus {
     pub me: DeviceId,
-
     pub relay_addr: Option<String>,
     pub relay_connected: bool,
     pub relay_enabled: bool,
@@ -268,7 +235,6 @@ pub(crate) enum Cmd {
     Status(oneshot::Sender<NodeStatus>),
     Forget([u8; 16], oneshot::Sender<()>),
     ForgetAll(oneshot::Sender<()>),
-
     ForgetEverywhere(Option<[u8; 16]>, oneshot::Sender<usize>),
     NetworkChanged,
     Resumed(std::time::Duration),
@@ -287,11 +253,8 @@ pub(crate) enum Cmd {
 
 pub(crate) enum RelayCmd {
     Generate(String),
-
     Address(String),
-
     Remove,
-
     Secret,
 }
 
@@ -309,13 +272,11 @@ const SETTING_RELAY_ADDR: &str = "relay_addr";
 const SETTING_RELAY_KEY: &str = "relay_key";
 const SETTING_RELAY_VERSION: &str = "relay_version";
 const SETTING_RELAY_AUTHOR: &str = "relay_author";
-
 const SETTING_RELAY_SECRET: &str = "relay_secret";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct RelayConf {
     pub relay: Option<RelayAddr>,
-
     pub version: u64,
     pub author: Option<DeviceId>,
 }
@@ -541,7 +502,6 @@ impl Node {
 
 #[doc(hidden)]
 pub mod fuzzing {
-
     pub fn sanitize_name(name: &str) -> Option<String> {
         crate::actor::files::sanitize(name)
     }

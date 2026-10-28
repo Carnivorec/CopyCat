@@ -11,19 +11,14 @@ pub mod peer_frame {
     pub enum Kind {
         #[prost(bytes, tag = "2")]
         HandshakeInit(::prost::alloc::vec::Vec<u8>),
-
         #[prost(bytes, tag = "3")]
         HandshakeResp(::prost::alloc::vec::Vec<u8>),
-
         #[prost(bytes, tag = "4")]
         Data(::prost::alloc::vec::Vec<u8>),
-
         #[prost(bool, tag = "5")]
         Close(bool),
-
         #[prost(bytes, tag = "6")]
         PairInit(::prost::alloc::vec::Vec<u8>),
-
         #[prost(bytes, tag = "7")]
         PairResp(::prost::alloc::vec::Vec<u8>),
     }

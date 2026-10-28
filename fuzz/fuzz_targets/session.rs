@@ -29,14 +29,11 @@ fn pair(k: &Keys) -> (Session, Session) {
 
 fuzz_target!(|data: &[u8]| {
     let k = keys();
-
     if let Ok(r) = Responder::read(&k.b, &k.prologue, data) {
         let _ = r.accept();
     }
-
     let (mut tx, mut rx) = pair(k);
     assert!(rx.open(data).is_err(), "伪造的记录不应通过认证");
-
     let mut recs = tx.seal(data).unwrap();
     let first = &mut recs[0];
     let i = data.first().map_or(0, |b| usize::from(*b)) % first.len();

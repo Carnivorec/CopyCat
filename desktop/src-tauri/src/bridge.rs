@@ -23,7 +23,6 @@ pub fn start_watcher(hwnd: &Hwnd) -> Result<UnboundedReceiver<()>, Box<dyn std::
         let _ = tx.send(());
     })?;
     hwnd.0.store(watcher.hwnd() as usize, Ordering::Relaxed);
-
     std::mem::forget(watcher);
     Ok(rx)
 }
@@ -41,11 +40,9 @@ pub async fn run(svc: Service, mut rx: UnboundedReceiver<()>) {
     use tracing::{error, info, warn};
 
     const POLL: Duration = Duration::from_secs(2);
-
     const MISSES_BEFORE_RESTART: u32 = 3;
 
     let mut seen = clipboard::sequence();
-
     let mut pending: Option<u32> = None;
     let mut misses = 0u32;
     let mut poll = tokio::time::interval(POLL);
@@ -81,7 +78,6 @@ pub async fn run(svc: Service, mut rx: UnboundedReceiver<()>) {
             }
         }
         pending = None;
-
         tokio::time::sleep(Duration::from_millis(40)).await;
         while rx.try_recv().is_ok() {}
         seen = clipboard::sequence();
@@ -255,12 +251,10 @@ fn image_png(path: &std::path::Path) -> Option<Vec<u8>> {
     let reader = image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format().ok()?;
     let decoded = (|| {
         let mut dec = reader.into_decoder()?;
-
         let (w, h) = image::ImageDecoder::dimensions(&dec);
         if u64::from(w) * u64::from(h) > copycat_win::content::MAX_PIXELS {
             return Ok(None);
         }
-
         let orientation = image::ImageDecoder::orientation(&mut dec)?;
         let mut img = image::DynamicImage::from_decoder(dec)?;
         img.apply_orientation(orientation);

@@ -13,13 +13,11 @@ fn reads_selection_of_foreground_explorer() {
     std::fs::write(&file, b"x").unwrap();
 
     let _ = std::process::Command::new("explorer").arg(format!("/select,{}", file.display())).status();
-
     let start = Instant::now();
     let mut got = Vec::new();
     let mut fg: HWND = std::ptr::null_mut();
     while start.elapsed() < Duration::from_secs(10) {
         std::thread::sleep(Duration::from_millis(300));
-
         let Some(h) = test_window() else { continue };
         fg = h as HWND;
         got = copycat_win::explorer::selected_paths(fg as usize);
@@ -31,7 +29,6 @@ fn reads_selection_of_foreground_explorer() {
     close_test_windows();
     std::fs::remove_file(&file).unwrap();
     std::fs::remove_dir(&dir).unwrap();
-
     assert_eq!(got.len(), 1, "{got:?}");
     assert!(got[0].ends_with("选中的文件.txt"), "{got:?}");
 }

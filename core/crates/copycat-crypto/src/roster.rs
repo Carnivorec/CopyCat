@@ -11,7 +11,6 @@ use crate::{CryptoError, Result};
 pub type OpHash = [u8; 32];
 
 pub const MAX_OPS: usize = 4096;
-
 const MAX_PENDING: usize = 256;
 const MAX_OP_LEN: usize = 16 * 1024;
 
@@ -70,9 +69,7 @@ fn sign_op(identity: &DeviceIdentity, group: &[u8], issued_at_ms: u64, kind: op_
 pub struct Roster {
     group_id: OpHash,
     genesis: DeviceId,
-
     ops: BTreeMap<OpHash, ParsedOp>,
-
     pending: BTreeMap<OpHash, ParsedOp>,
     members: BTreeMap<DeviceId, DeviceRecord>,
     revoked: BTreeSet<DeviceId>,
@@ -246,7 +243,6 @@ impl Roster {
                 verified.insert(h, op);
             }
         }
-
         while pending.len() > MAX_PENDING {
             pending.pop_last();
         }
@@ -353,7 +349,6 @@ mod tests {
         let (a, x, y) = (dev("a"), dev("x"), dev("y"));
         let (mut r, _) = Roster::create(&a.id, &a.rec, 1).unwrap();
         assert_eq!(r.add(&x.id, &y.rec, 2), Err(CryptoError::NotMember));
-
         let forged = sign_op(&x.id, r.group_id(), 2, op_body::Kind::Add(y.rec.raw().to_vec()));
         r.merge([forged.as_slice()]);
         assert!(!r.is_member(&y.id.id()));
@@ -364,7 +359,6 @@ mod tests {
     fn signer_field_cannot_be_spoofed() {
         let (a, x, y) = (dev("a"), dev("x"), dev("y"));
         let (mut r, _) = Roster::create(&a.id, &a.rec, 1).unwrap();
-
         let body = OpBody {
             group: r.group_id().to_vec(),
             issued_at_ms: 2,
@@ -401,7 +395,6 @@ mod tests {
         r.add(&a.id, &b.rec, 2).unwrap();
         r.remove(&a.id, b.id.id(), 3).unwrap();
         assert_eq!(r.add(&a.id, &b.rec, 4), Err(CryptoError::Revoked));
-
         let raw = sign_op(&a.id, r.group_id(), 5, op_body::Kind::Add(b.rec.raw().to_vec()));
         r.merge([raw.as_slice()]);
         assert!(!r.is_member(&b.id.id()));
@@ -425,7 +418,6 @@ mod tests {
         let (mut r, _) = Roster::create(&a.id, &a.rec, 1).unwrap();
         r.add(&a.id, &b.rec, 2).unwrap();
         r.add(&b.id, &c.rec, 3).unwrap();
-
         let mut other = r.clone();
         let op = r.remove(&b.id, b.id.id(), 4).unwrap();
         other.merge([op.as_slice()]);

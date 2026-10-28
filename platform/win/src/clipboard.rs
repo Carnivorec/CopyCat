@@ -38,7 +38,6 @@ fn wide(s: &str) -> Vec<u16> {
 
 fn register(name: &str) -> u32 {
     let w = wide(name);
-
     unsafe { RegisterClipboardFormatW(w.as_ptr()) }
 }
 
@@ -64,7 +63,6 @@ impl OpenGuard {
             if delay > 0 {
                 std::thread::sleep(Duration::from_millis(delay));
             }
-
             if unsafe { OpenClipboard(owner) } != 0 {
                 return Ok(Self);
             }
@@ -203,7 +201,6 @@ pub fn owner_exe() -> Option<String> {
 pub fn read(owner: HWND) -> Result<Snapshot> {
     let f = formats();
     let owner_exe = owner_exe();
-
     let (mut snap, text, html_raw, png_raw, dib_raw) = {
         let _g = OpenGuard::open(owner)?;
         let mut present = Vec::new();
@@ -265,7 +262,6 @@ pub fn read(owner: HWND) -> Result<Snapshot> {
 
 pub fn write(owner: HWND, reps: &[(String, Vec<u8>)], marker: &[u8]) -> Result<()> {
     let f = formats();
-
     let mut blocks: Vec<(u32, OwnedGlobal)> = Vec::new();
     for (mime, data) in reps {
         match mime.as_str() {
@@ -290,7 +286,6 @@ pub fn write(owner: HWND, reps: &[(String, Vec<u8>)], marker: &[u8]) -> Result<(
                 let paths: Vec<&str> = s.lines().filter(|l| !l.is_empty()).collect();
                 if !paths.is_empty() {
                     blocks.push((u32::from(CF_HDROP), OwnedGlobal::from_bytes(&content::dropfiles_build(&paths))?));
-
                     blocks.push((f.drop_effect, OwnedGlobal::from_bytes(&1u32.to_le_bytes())?));
                 }
             }
@@ -305,7 +300,6 @@ pub fn write(owner: HWND, reps: &[(String, Vec<u8>)], marker: &[u8]) -> Result<(
     }
 
     let _g = OpenGuard::open(owner)?;
-
     if unsafe { EmptyClipboard() } == 0 {
         return Err(WinError::Api("EmptyClipboard", unsafe { GetLastError() }));
     }
@@ -340,7 +334,6 @@ mod tests {
     fn manual_copy_is_not_filtered_as_sensitive() {
         assert!(flag_formats(&[]).is_empty());
         assert!(!reads_back_as_sensitive(&[]));
-
         assert!(!reads_back_as_sensitive(&[1; 16]));
     }
 

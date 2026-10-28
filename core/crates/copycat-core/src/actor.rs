@@ -37,37 +37,25 @@ use files::{FileIn, Files};
 const HANDSHAKE_RETRY: Duration = Duration::from_secs(10);
 const PRUNE_EVERY: Duration = Duration::from_secs(600);
 const PAIR_TTL_SECS: u32 = 120;
-
 const LAN_AUTH_TIMEOUT: Duration = Duration::from_secs(10);
-
 const LAN_REDIAL: Duration = Duration::from_secs(30);
 const MAX_LAN_CONNS: usize = 32;
 const MAX_LAN_HINTS: usize = 8;
-
 const MAX_INVITE_LAN: usize = 4;
-
 const LAN_FALLBACK_DIAL: Duration = Duration::from_secs(6);
-
 const ANNOUNCE_EVERY: Duration = Duration::from_secs(30);
 const ANNOUNCE_BURST_GAP: Duration = Duration::from_secs(2);
 const ANNOUNCE_BURST: u8 = 2;
-
 const BEACON_REPLY_GAP: Duration = Duration::from_secs(3);
-
 const CAP_SCREENSHOTS: &str = "screenshots";
-
 const PROBE_AFTER: Duration = Duration::from_secs(3);
-
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
-
 const RESUME_RESYNC: Duration = Duration::from_secs(30);
-
 const RESUME_RECONNECT: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum PairVia {
     Relay(Vec<u8>),
-
     Lan(u64),
 }
 
@@ -97,7 +85,6 @@ struct Probe {
 
 struct LanConnState {
     tx: mpsc::Sender<PeerFrame>,
-
     peer: Option<DeviceId>,
     since: Instant,
 }
@@ -108,7 +95,6 @@ struct Actor {
     cfg: NodeConfig,
     roster: Roster,
     engine: Engine,
-
     store: Mutex<Store>,
     events: mpsc::Sender<NodeEvent>,
     invite: Option<Invite>,
@@ -119,9 +105,7 @@ struct Actor {
     relay_conf: RelayConf,
     relay: Option<RelayHandle>,
     relay_tx: mpsc::Sender<(u64, RelayIn)>,
-
     relay_gen: u64,
-
     roster_shared: Arc<Mutex<Vec<Vec<u8>>>>,
     online: HashSet<DeviceId>,
     links: HashMap<DeviceId, Link>,
@@ -137,14 +121,12 @@ struct Actor {
     lan_hints: HashMap<DeviceId, Vec<SocketAddr>>,
     lan_dialing: HashSet<DeviceId>,
     lan_last_dial: HashMap<DeviceId, Instant>,
-
     lan_hint_at: HashMap<DeviceId, Instant>,
     disc: Option<Arc<Discovery>>,
     disc_key: [u8; 32],
     disc_next: Instant,
     disc_burst: u8,
     disc_replied: HashMap<DeviceId, Instant>,
-
     lan_rx_at: HashMap<DeviceId, Instant>,
     lan_probes: HashMap<DeviceId, Probe>,
 
@@ -306,7 +288,6 @@ impl Actor {
                 _ = tick.tick() => self.on_tick().await,
             }
         }
-
         cmds.close();
         drop(self);
         if let Some(done) = done_tx {
@@ -450,9 +431,7 @@ impl Actor {
             Cmd::Resumed(slept) => self.on_resumed(slept).await,
             Cmd::NetworkChanged => {
                 self.kick.notify_one();
-
                 self.probe_all_lan().await;
-
                 self.lan_last_dial.clear();
                 for p in self.up_peers() {
                     self.send_lan_hint(p).await;
@@ -709,7 +688,6 @@ impl Actor {
 
     async fn create_invite(&mut self) -> Result<String> {
         let lan = self.invite_lan_addrs();
-
         let relay = self.relay.clone().zip(self.relay_conf.relay.clone());
         if relay.is_none() && lan.is_empty() {
             return Err(CoreError::InvalidState("没有可用的连接方式：未连上中转服务器，也没有局域网地址"));
@@ -752,7 +730,6 @@ impl Actor {
         }
         let op = self.roster.add(&self.identity, &record, now_ms())?;
         self.after_local_roster_change(vec![op]).await;
-
         let msg = AppMessage::new(A::RosterOps(app::RosterOps { ops: self.ops_genesis_first() })).encode_to_vec();
         for rec in session.seal(&msg)? {
             self.send_pair_frame(&via, link::frame(sid, Kind::Data(rec))).await;
@@ -809,7 +786,6 @@ impl Actor {
         if let Err(e) = self.db().add_roster_ops(&all) {
             warn!(error = %e, "保存名册失败");
         }
-
         if let Some(r) = &self.relay {
             let _ = r.send(C::RosterPush(relay::RosterPush { ops: all.clone() })).await;
         }
@@ -847,7 +823,6 @@ impl Actor {
         if !self.roster.is_member(&self.me) && !self.revoked {
             self.revoked = true;
             warn!("本机已被移出设备组");
-
             self.relay_gen += 1;
             self.stop.store(true, Ordering::Relaxed);
             self.kick.notify_one();
@@ -876,7 +851,6 @@ impl Actor {
                 }
                 self.relay = Some(handle.clone());
                 self.emit(NodeEvent::RelayConnected).await;
-
                 let _ = handle.send(C::RosterPush(relay::RosterPush { ops: self.roster.ops_raw() })).await;
                 self.online = online.into_iter().filter(|id| self.roster.is_member(id)).collect();
                 let peers: Vec<DeviceId> = self.online.iter().copied().collect();
@@ -916,7 +890,6 @@ impl Actor {
                 }
                 if online {
                     self.online.insert(device);
-
                     if self.relay_up(&device) {
                         info!(peer = %device.short(), "对方重新连上中转服务器，重建会话");
                     }
@@ -1245,7 +1218,6 @@ impl Actor {
         if self.revoked || b.port == 0 || !tlan::is_lan_ip(*src.ip(), self.cfg.lan.loopback_for_tests) {
             return;
         }
-
         let bucket = lan::bucket(now_ms());
         if b.bucket.abs_diff(bucket) > 1 {
             return;
@@ -1268,7 +1240,6 @@ impl Actor {
             self.lan_last_dial.remove(&peer);
         }
         self.lan_hint_at.entry(peer).or_insert_with(Instant::now);
-
         if b.want_reply
             && !self.lan_up(&peer)
             && self.disc_replied.get(&peer).is_none_or(|t| t.elapsed() >= BEACON_REPLY_GAP)
@@ -1320,7 +1291,6 @@ impl Actor {
             info!(peer = %peer.short(), lan, "加密会话已建立");
             self.emit(NodeEvent::PeerUp(peer)).await;
         }
-
         let hello = self.hello();
         self.send_app_via(peer, lan, hello).await;
         if !(was_up || other_up) && self.relay_conf.version > 0 {
@@ -1469,7 +1439,6 @@ impl Actor {
                         }
                         return;
                     }
-
                     warn!(peer = %peer.short(), "局域网发送失败，切回中转");
                     Box::pin(self.drop_lan(peer)).await;
                     return;
@@ -1641,7 +1610,6 @@ impl Actor {
         for p in peers {
             self.maybe_initiate(p).await;
         }
-
         let pairing = self.pairing_conn();
         let stale: Vec<u64> = self
             .lan_conns
@@ -1662,7 +1630,6 @@ impl Actor {
         }
         self.lan_probe_tick().await;
         self.maybe_announce().await;
-
         let candidates: Vec<DeviceId> = self.lan_hints.keys().copied().collect();
         for p in candidates {
             self.maybe_dial(p);

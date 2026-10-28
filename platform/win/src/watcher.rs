@@ -52,7 +52,6 @@ fn wide(s: &str) -> Vec<u16> {
 
 fn run(cb: Callback, ready: mpsc::Sender<Result<usize>>) {
     let class = wide("CopyCatClipboardWatcher");
-
     unsafe {
         let hinst = GetModuleHandleW(std::ptr::null());
         let wc = WNDCLASSEXW {
@@ -94,7 +93,6 @@ fn run(cb: Callback, ready: mpsc::Sender<Result<usize>>) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
-
         if IsWindow(hwnd) != 0 {
             RemoveClipboardFormatListener(hwnd);
             DestroyWindow(hwnd);

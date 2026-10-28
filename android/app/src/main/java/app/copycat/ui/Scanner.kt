@@ -117,7 +117,6 @@ internal fun ScanSheet(onResult: (String) -> Unit, onClose: () -> Unit) {
         if (cam == Cam.Asking) ask.launch(Manifest.permission.CAMERA)
         y.animateTo(0f, S.gentle())
     }
-
     LifecycleResumeEffect(Unit) {
         if (cam == Cam.Denied && granted()) cam = Cam.On
         onPauseOrDispose {}

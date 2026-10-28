@@ -25,7 +25,6 @@ fuzz_target!(|data: &[u8]| {
     let (roster, owner) = base();
     let mut r = roster.clone();
     r.merge(ops.iter().copied());
-
     assert!(r.is_member(&owner.id()));
     assert_eq!(r.members().count(), 1, "未经签名的操作不应改变成员");
     let _ = Roster::from_ops(roster.group_id(), ops.iter().copied());

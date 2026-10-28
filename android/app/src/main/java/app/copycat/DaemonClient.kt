@@ -117,7 +117,6 @@ object DaemonClient {
         } finally {
             p.recycle()
             r.recycle()
-
             files.forEach { runCatching { it.second.close() } }
         }
         val j = JSONObject(resp)

@@ -26,45 +26,31 @@ pub use settings::Settings;
 pub use transfer::{SendSummary, TransferDto};
 
 pub const MAX_IMAGE: usize = 64 * 1024 * 1024;
-
 const SCREENSHOT_DEDUP: Duration = Duration::from_secs(60);
-
 const DUPLICATE_COPY: Duration = Duration::from_secs(2);
-
 const SHOT_PRUNE_EVERY: Duration = Duration::from_secs(60 * 60);
 
 pub type Res<T> = Result<T, String>;
 
 pub trait Host: Send + Sync + 'static {
     fn platform(&self) -> Platform;
-
     fn default_settings(&self) -> Settings;
-
     fn master_key(&self, data_dir: &Path) -> Res<[u8; 32]>;
-
     fn write_clipboard(&self, item: ClipItem, remote: bool) -> impl Future<Output = Res<()>> + Send;
-
     fn emit(&self, ev: UiEvent);
-
     fn default_receive_dir(&self) -> PathBuf;
-
     fn ask_receive_dir(&self, t: TransferDto) -> impl Future<Output = Option<PathBuf>> + Send {
         let _ = t;
         async { None }
     }
-
     fn open_url(&self, url: &str);
-
     fn transfer_finished(&self, t: &TransferDto);
-
     fn writes_images(&self) -> bool {
         false
     }
-
     fn screenshot_name(&self) -> String {
         format!("截图_{}.png", now_ms())
     }
-
     fn files_removed(&self, paths: &[PathBuf]) {
         let _ = paths;
     }
@@ -82,18 +68,12 @@ pub struct PairRequest {
 #[serde(tag = "event", content = "data", rename_all = "kebab-case")]
 pub enum UiEvent {
     Changed(&'static str),
-
     Arrived(String),
     PairRequest(PairRequest),
-
     Paired(String),
-
     Revoked,
-
     JoinSas(String),
-
     Transfer(Box<TransferDto>),
-
     SharedText(SharedText),
 }
 
@@ -102,9 +82,7 @@ pub enum UiEvent {
 pub struct SharedText {
     pub device: String,
     pub text: String,
-
     pub link: Option<String>,
-
     pub opened: bool,
 }
 
@@ -112,9 +90,7 @@ pub struct SharedText {
 #[serde(rename_all = "camelCase")]
 pub struct RelaySetup {
     pub addr: String,
-
     pub key: String,
-
     pub compose: String,
 }
 
@@ -122,7 +98,6 @@ pub struct RelaySetup {
 #[serde(rename_all = "camelCase")]
 pub struct LeaveResult {
     pub peers: usize,
-
     pub relay: bool,
 }
 
@@ -139,7 +114,6 @@ fn compose_for(addr: &str, key: &str) -> String {
 #[serde(rename_all = "camelCase")]
 pub struct Invite {
     pub uri: String,
-
     pub matrix: Vec<String>,
 }
 
@@ -149,19 +123,12 @@ struct Inner<H> {
     node: tokio::sync::Mutex<Option<Node>>,
     settings: Mutex<Settings>,
     paused: AtomicBool,
-
     members: Mutex<Vec<DeviceRecord>>,
-
     finished: Mutex<HashSet<TransferId>>,
-
     pause_gen: std::sync::atomic::AtomicU64,
-
     last_shot: Mutex<Option<([u8; 32], Instant)>>,
-
     last_copy: Mutex<Option<([u8; 32], Instant)>>,
-
     shot_pruner: AtomicBool,
-
     leaving: AtomicBool,
 }
 
@@ -402,7 +369,6 @@ impl<H: Host> Service<H> {
             let me = self.clone();
             tokio::spawn(async move { me.prune_screenshots().await });
         }
-
         if t.state.is_finished()
             && t.state != TransferState::Cancelled
             && (t.outgoing || t.text.is_none())
@@ -451,7 +417,6 @@ impl<H: Host> Service<H> {
                         info!(item = &id[..8], from = %item.origin.short(), "收到远端内容，已暂停同步，不写入剪贴板");
                     } else {
                         info!(item = &id[..8], from = %item.origin.short(), ?mimes, "写入剪贴板");
-
                         *self.0.last_copy.lock().unwrap_or_else(|p| p.into_inner()) = None;
                         if let Err(e) = host.write_clipboard(item, true).await {
                             warn!(item = &id[..8], error = %e, "远端内容没能写入剪贴板");
@@ -870,7 +835,6 @@ impl<H: Host> Service<H> {
             debug!("刚写入的远端内容的回声，不再同步");
             return false;
         }
-
         if settings::is_remote_control_source(source) && node.is_current_content(first.hash).await.unwrap_or(false) {
             info!(source = source.map(settings::file_name), "远程控制软件同步来的内容与最新一条相同，不再同步");
             return false;

@@ -12,7 +12,6 @@ pub type Service = copycat_app::Service<DesktopHost>;
 
 pub struct DesktopHost {
     pub app: AppHandle,
-
     pub hwnd: bridge::Hwnd,
 }
 
@@ -107,7 +106,6 @@ impl Host for DesktopHost {
             notify::transfer(&self.app, t, false);
             return;
         }
-
         let (app, hwnd, t) = (self.app.clone(), self.hwnd.clone(), t.clone());
         tauri::async_runtime::spawn(async move {
             let copied = bridge::copy_received(&hwnd, &t.saved, &t.saved_dirs, s.copy_received_image).await;

@@ -9,9 +9,7 @@ const MB: u64 = 1024 * 1024;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Limits {
     pub max_age: Option<Duration>,
-
     pub max_count: Option<usize>,
-
     pub max_bytes: Option<u64>,
 }
 
@@ -47,7 +45,6 @@ pub fn prune(dir: &Path, limits: &Limits, now: SystemTime) -> Vec<PathBuf> {
             Some((e.path(), m.modified().unwrap_or(now), m.len()))
         })
         .collect();
-
     shots.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.0.cmp(&a.0)));
 
     let mut removed = Vec::new();
@@ -55,7 +52,6 @@ pub fn prune(dir: &Path, limits: &Limits, now: SystemTime) -> Vec<PathBuf> {
     let mut over_size = false;
     for (i, (path, modified, len)) in shots.into_iter().enumerate() {
         bytes = bytes.saturating_add(len);
-
         over_size |= i > 0 && limits.max_bytes.is_some_and(|max| bytes > max);
         let too_old = limits.max_age.is_some_and(|age| now.duration_since(modified).is_ok_and(|d| d > age));
         let too_many = limits.max_count.is_some_and(|n| i >= n);
@@ -137,10 +133,8 @@ mod tests {
         let limits = Limits { max_bytes: Some(100), ..Limits::default() };
         let mut removed = prune(dir.path(), &limits, now);
         removed.sort();
-
         assert_eq!(removed, vec![a, b, c]);
         assert!(d.exists());
-
         let limits = Limits { max_bytes: Some(10), ..Limits::default() };
         assert!(prune(dir.path(), &limits, now).is_empty());
     }

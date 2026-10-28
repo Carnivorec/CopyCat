@@ -21,13 +21,10 @@ pub(crate) struct Supervisor {
     pub relay: RelayAddr,
     pub tuning: Tuning,
     pub identity: Arc<DeviceIdentity>,
-
     pub roster: Arc<Mutex<Vec<Vec<u8>>>>,
-
     pub generation: u64,
     pub out: mpsc::Sender<(u64, RelayIn)>,
     pub kick: Arc<Notify>,
-
     pub stop: Arc<AtomicBool>,
 }
 
@@ -80,7 +77,6 @@ impl Supervisor {
                                 }
                                 None => break "连接结束".to_owned(),
                             },
-
                             _ = self.kick.notified() => {
                                 handle.close();
                                 break "网络变化".to_owned();

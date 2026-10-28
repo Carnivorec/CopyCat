@@ -48,7 +48,6 @@ pub mod op_body {
 pub struct RemoveOp {
     #[prost(bytes = "vec", tag = "1")]
     pub target: Vec<u8>,
-
     #[prost(bytes = "vec", repeated, tag = "2")]
     pub grandfathered: Vec<Vec<u8>>,
 }

@@ -50,14 +50,12 @@ function make(t: number): Clip {
 
 const now = Date.now();
 let history: Clip[] = Array.from({ length: 9 }, (_, i) => make(now - (i + 1) * 7 * 60_000));
-
 if (q.has("bigimage")) {
   history = [{ ...make(now - 60_000), kind: "image", text: null, chars: 0, hasImage: true, pending: true, size: 6_800_000 }, ...history];
 }
 let initialized = !q.has("empty");
 let paused = false;
 let relayEnabled = true;
-
 let relayAddr = q.has("lanonly") ? "" : "relay.example.com:8443";
 let relayKey = "";
 const fakeKey = () =>
@@ -221,7 +219,6 @@ function fakeQr(): string[] {
 export function mockApi(): Api {
   if (!q.has("still")) setInterval(() => initialized && !paused && arrive(), 6500);
   if (!q.has("still")) setInterval(tickTransfers, 250);
-
   if (q.has("revoked")) setTimeout(() => emit("cc:revoked", null), 300);
   return {
     overview: async () => overview(),

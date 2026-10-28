@@ -3,12 +3,10 @@ services:
     image: ghcr.io/carnivorec/copycat-relay:latest
     container_name: copycat-relay
     restart: unless-stopped
-
     init: true
     environment:
       COPYCAT_RELAY_KEY: ""
     ports:
-
       - "${COPYCAT_PORT:-8443}:8443/udp"
       - "${COPYCAT_PORT:-8443}:8443/tcp"
     volumes:

@@ -324,7 +324,6 @@ private fun WipeList(title: String, items: List<String>) {
 @Composable
 private fun Main(model: AppModel, ov: Overview, initialPage: Page, openPage: Page?, onPageOpened: () -> Unit, onWipe: () -> Unit) {
     var page by rememberSaveable { mutableStateOf(initialPage) }
-
     LaunchedEffect(openPage) {
         if (openPage != null) {
             page = openPage
@@ -663,7 +662,6 @@ private fun TransferPage(model: AppModel, ov: Overview) {
 private fun TransferRow(n: Int, t: Transfer, online: Boolean, onCancel: () -> Unit) {
     val (main, sub) = transferStatus(t, online)
     val ctx = LocalContext.current
-
     val openable = !t.outgoing && t.state == "done" && t.saved.isNotEmpty()
     var expanded by remember { mutableStateOf(false) }
     val tap: (() -> Unit)? = when {

@@ -12,7 +12,6 @@ export interface Device {
   me: boolean;
   relay: boolean;
   lan: boolean;
-
   screenshots: boolean;
 }
 
@@ -26,7 +25,6 @@ export interface Clip {
   text: string | null;
   chars: number;
   hasImage: boolean;
-
   pending: boolean;
   size: number;
 }
@@ -77,7 +75,6 @@ export interface Transfer {
 export interface Overview {
   initialized: boolean;
   me: Device | null;
-
   relay: { addr: string; configured: boolean; connected: boolean; enabled: boolean } | null;
   devices: Device[];
   history: Clip[];
@@ -90,9 +87,7 @@ export interface Overview {
 
 export interface RelaySetup {
   addr: string;
-
   key: string;
-
   compose: string;
 }
 
@@ -131,19 +126,15 @@ export interface Api {
   overview(): Promise<Overview>;
   createGroup(a: { name: string }): Promise<void>;
   joinGroup(a: { uri: string; name: string }): Promise<void>;
-
   createInvite(): Promise<{ uri: string; matrix: string[] }>;
   respondPairing(accept: boolean): Promise<void>;
   removeDevice(id: string): Promise<void>;
-
   leaveGroup(): Promise<{ peers: number; relay: boolean }>;
   copyItem(id: string): Promise<void>;
   forgetItem(id: string): Promise<void>;
-
   clearHistory(everywhere?: boolean): Promise<number>;
   itemImage(id: string): Promise<string | null>;
   setRelayEnabled(enabled: boolean): Promise<void>;
-
   setupRelay(addr: string): Promise<RelaySetup>;
   relaySetup(): Promise<RelaySetup | null>;
   setRelayAddr(addr: string): Promise<void>;
@@ -162,10 +153,8 @@ export interface Api {
   pickFiles(): Promise<string[]>;
   pickFolder(title: string): Promise<string | null>;
   showSend(): Promise<void>;
-
   takeSendPaths(): Promise<string[]>;
   showMain(): Promise<void>;
-
   onDrop(cb: (e: { over: boolean; paths?: string[] }) => void): Promise<() => void>;
   autostart: { get(): Promise<boolean>; set(on: boolean): Promise<void> };
   win: { minimize(): void; toggleMaximize(): void; hide(): void; startDrag(): void };

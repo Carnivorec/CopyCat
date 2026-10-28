@@ -11,7 +11,6 @@ pub type BoxWrite = Box<dyn AsyncWrite + Send + Unpin>;
 #[derive(Clone)]
 pub enum Closer {
     Quic(quinn::Connection),
-
     Stream(Arc<watch::Sender<bool>>),
 }
 
@@ -63,7 +62,6 @@ impl Closer {
 pub struct RawConn {
     pub read: BoxRead,
     pub write: BoxWrite,
-
     pub binding: [u8; 32],
     pub closer: Closer,
     pub peer: SocketAddr,

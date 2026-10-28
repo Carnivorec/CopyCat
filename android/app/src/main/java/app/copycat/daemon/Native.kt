@@ -1,7 +1,6 @@
 package app.copycat.daemon
 
 object Native {
-
     @JvmStatic external fun start(dataDir: String, key: ByteArray, deviceName: String): String?
 
     @JvmStatic external fun localClip(text: String?, html: String?, source: String?)

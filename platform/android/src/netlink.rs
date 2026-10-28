@@ -9,7 +9,6 @@ use crate::daemon::AndroidHost;
 const RTMGRP_LINK: u32 = 0x1;
 const RTMGRP_IPV4_IFADDR: u32 = 0x10;
 const RTMGRP_IPV6_IFADDR: u32 = 0x100;
-
 const DEBOUNCE: Duration = Duration::from_millis(1500);
 
 pub fn spawn(svc: Service<AndroidHost>, rt: tokio::runtime::Handle) {

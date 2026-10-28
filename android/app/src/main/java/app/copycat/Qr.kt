@@ -39,7 +39,6 @@ object Qr {
         val plane = img.planes[0]
         val stride = plane.rowStride
         val buf = plane.buffer.apply { rewind() }
-
         val data = ByteArray(stride * img.height)
         buf.get(data, 0, minOf(buf.remaining(), data.size))
         return decode(PlanarYUVLuminanceSource(data, stride, img.height, 0, 0, img.width, img.height, false))

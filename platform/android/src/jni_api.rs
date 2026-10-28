@@ -85,7 +85,6 @@ pub extern "system" fn Java_app_copycat_daemon_Native_request<'l>(
 #[cfg(unix)]
 fn adopt(fd: i32) -> Option<std::fs::File> {
     use std::os::fd::{FromRawFd, OwnedFd};
-
     (fd >= 0).then(|| std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
 }
 
@@ -106,7 +105,6 @@ pub extern "system" fn Java_app_copycat_daemon_Native_sendFiles<'l>(
         let n = env.get_array_length(&fds).map_err(|_| "参数无效")? as usize;
         let mut raw = vec![0i32; n];
         env.get_int_array_region(&fds, 0, &mut raw).map_err(|_| "参数无效")?;
-
         let files: Vec<Option<std::fs::File>> = raw.into_iter().map(adopt).collect();
         let device = opt_string(&mut env, &device).ok_or("缺少目标设备")?;
         let mut out = Vec::with_capacity(n);

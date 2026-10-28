@@ -11,7 +11,6 @@ use zeroize::Zeroizing;
 use crate::{Result, TransportError};
 
 pub const ALPN: &[u8] = b"copycat/1";
-
 pub const PINNED_SERVER_NAME: &str = "copycat-relay";
 
 fn provider() -> Arc<CryptoProvider> {
@@ -124,7 +123,6 @@ pub enum PathPref {
 pub struct Tuning {
     pub keep_alive: Option<Duration>,
     pub idle_timeout: Duration,
-
     pub quic_connect_timeout: Duration,
     pub path: PathPref,
 }
@@ -168,7 +166,6 @@ pub fn server_tls_config(cert: &RelayCert) -> Result<Arc<rustls::ServerConfig>> 
         .with_single_cert(vec![CertificateDer::from(cert.cert_der.clone())], key)
         .map_err(|e| TransportError::Tls(e.to_string()))?;
     tls.alpn_protocols = vec![ALPN.to_vec()];
-
     tls.max_early_data_size = 0;
     Ok(Arc::new(tls))
 }
@@ -277,7 +274,6 @@ mod tests {
     fn relay_cert_uses_the_key() {
         let k = RelayKey::generate([1u8; 32]).unwrap();
         let c = k.cert().unwrap();
-
         assert!(c.cert_der.windows(32).any(|w| w == k.public()));
         server_tls_config(&c).unwrap();
     }

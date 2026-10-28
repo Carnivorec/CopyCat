@@ -8,7 +8,6 @@ use tokio::net::UdpSocket;
 use crate::lan::is_lan_ip;
 
 pub const DISCOVERY_PORT: u16 = 47822;
-
 pub const MULTICAST: Ipv4Addr = Ipv4Addr::new(239, 255, 70, 77);
 pub const BEACON_LEN: usize = 4 + 1 + 2 + 4 + 16;
 const MAGIC: &[u8; 4] = b"CCB1";
@@ -56,7 +55,6 @@ pub fn lan_ifaces() -> Vec<Iface> {
     let mut out: Vec<Iface> = Vec::new();
     for i in if_addrs::get_if_addrs().unwrap_or_default() {
         let if_addrs::IfAddr::V4(a) = &i.addr else { continue };
-
         let up = matches!(i.oper_status, if_addrs::IfOperStatus::Up | if_addrs::IfOperStatus::Unknown);
         if i.is_loopback() || i.is_p2p() || !up || !is_lan_ip(a.ip, false) {
             continue;

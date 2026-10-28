@@ -20,19 +20,13 @@ use crate::{
 const CHUNK: u32 = 256 * 1024;
 const MIN_CHUNK: u32 = 16 * 1024;
 const MAX_CHUNK: u32 = 4 * 1024 * 1024;
-
 const MAX_CHUNKS: u64 = 1 << 22;
-
 const WINDOW_LAN: u64 = 8 * 1024 * 1024;
 const WINDOW_RELAY: u64 = 1024 * 1024;
-
 const RELAY_RATE: f64 = 6.0 * 1024.0 * 1024.0;
 const RELAY_BURST: f64 = 1024.0 * 1024.0;
-
 const STALL: Duration = Duration::from_secs(15);
-
 const GIVE_UP: Duration = Duration::from_secs(30 * 60);
-
 const ASK_TTL: Duration = Duration::from_secs(10 * 60);
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 const MAX_FILES: usize = 10_000;
@@ -41,11 +35,8 @@ pub(crate) const MAX_TEXT: usize = 256 * 1024;
 const MAX_NAME: usize = 1024;
 const MAX_DEPTH: usize = 16;
 const MAX_COMPONENT: usize = 200;
-
 const KEEP_FINISHED: usize = 100;
-
 const MAX_ACTIVE_IN: usize = 8;
-
 const KEEP_REJECTED: usize = 128;
 const HASH_BLOCK: usize = 1024 * 1024;
 
@@ -53,7 +44,6 @@ pub(crate) enum FileIn {
     Hashed { id: TransferId, res: std::result::Result<Vec<OutFile>, String> },
     Read { id: TransferId, key: (u32, u64), res: io::Result<Vec<u8>> },
     Written { id: TransferId, key: (u32, u64), res: std::result::Result<(), String> },
-
     Saved { id: TransferId, file: u32, res: std::result::Result<PathBuf, String> },
 }
 
@@ -64,7 +54,6 @@ pub(crate) struct Files {
     rejected: VecDeque<(TransferId, &'static str)>,
     relay_tokens: f64,
     relay_at: Instant,
-
     pub(super) wake: Option<Instant>,
 }
 
@@ -122,7 +111,6 @@ impl Progress {
 pub(super) enum Kind {
     Files,
     Screenshot,
-
     Clip([u8; 16]),
 }
 
@@ -169,7 +157,6 @@ impl Src {
 pub(crate) struct OutFile {
     size: u64,
     hash: [u8; 32],
-
     src: Option<Src>,
 }
 
@@ -184,7 +171,6 @@ struct Out {
     acked: Vec<Vec<bool>>,
     inflight: HashMap<(u32, u64), u64>,
     last_offer: Instant,
-
     last_progress: Instant,
     cancel: Arc<AtomicBool>,
     p: Progress,
@@ -251,7 +237,6 @@ pub(super) struct InFile {
     have: Vec<bool>,
     saving: bool,
     saved: bool,
-
     pub(super) path: Option<PathBuf>,
 }
 
@@ -281,7 +266,6 @@ impl In {
     fn finish(&mut self, state: TransferState) {
         self.state = state;
         self.p.finished_ms = Some(now_ms());
-
         self.writer = None;
         for f in &mut self.files {
             f.have = Vec::new();
@@ -342,7 +326,6 @@ pub(crate) fn sanitize(name: &str) -> Option<String> {
         }
         let mut c: String =
             comp.chars().map(|ch| if ch.is_control() || "<>:\"|?*".contains(ch) { '_' } else { ch }).collect();
-
         clip_component(&mut c);
         if c.is_empty() {
             c.push('_');
@@ -448,7 +431,6 @@ impl Actor {
         }
         std::fs::create_dir_all(&dir).map_err(|e| CoreError::Io(format!("无法创建保存目录：{e}")))?;
         let writer = spawn_writer(id, dir.clone(), i.files.len(), self.files.io.clone());
-
         for (n, f) in i.files.iter_mut().enumerate() {
             if f.size == 0 {
                 f.saving = true;
@@ -700,7 +682,6 @@ impl Actor {
             if i.peer != peer {
                 return;
             }
-
             let reply = match &i.state {
                 TransferState::Active => Some(i.accept_msg(id)),
                 TransferState::Done => Some(done_msg(id)),
@@ -784,7 +765,6 @@ impl Actor {
         if o.state == TransferState::Preparing || o.text.is_some() {
             return;
         }
-
         o.inflight.clear();
         o.todo.clear();
         o.p.done = 0;
@@ -1035,7 +1015,6 @@ impl Actor {
             match o.state {
                 TransferState::Waiting if o.last_progress.elapsed() > GIVE_UP => give_up.push(*id),
                 TransferState::Waiting if o.last_offer.elapsed() > STALL => reoffer.push(*id),
-
                 TransferState::Active if o.last_progress.elapsed() > STALL && o.last_offer.elapsed() > STALL => {
                     reoffer.push(*id);
                 }
@@ -1074,7 +1053,6 @@ impl Actor {
                 self.emit_transfer(id, true).await;
             }
         }
-
         let gone: Vec<TransferId> = self
             .files
             .outs
@@ -1236,7 +1214,6 @@ fn write_all_at(f: &File, mut buf: &[u8], mut off: u64) -> io::Result<()> {
 
 enum Job {
     Write { file: u32, chunk: u64, offset: u64, data: Vec<u8> },
-
     Save { file: u32, name: String, size: u64, hash: [u8; 32] },
 }
 
@@ -1277,7 +1254,6 @@ struct Writer {
     id: TransferId,
     dir: PathBuf,
     open: HashMap<u32, File>,
-
     tops: HashMap<String, String>,
     saved: HashSet<u32>,
 }
@@ -1313,7 +1289,6 @@ impl Writer {
         if &actual != hash {
             return Err("文件校验失败（内容与发送方不一致）".into());
         }
-
         self.open.remove(&file);
         let (dest, top) = self.destination(name);
         if let Some(parent) = dest.parent() {
@@ -1375,11 +1350,9 @@ mod tests {
         assert_eq!(sanitize(&"a/".repeat(17)), None);
         let long = "名".repeat(100);
         assert!(sanitize(&long).unwrap().len() <= MAX_COMPONENT);
-
         let dotted = format!("{}{}J", "a".repeat(190), ".".repeat(20));
         let clean = sanitize(&dotted).unwrap();
         assert!(clean.len() <= MAX_COMPONENT && !clean.ends_with('.'), "{clean}");
-
         let reserved = format!("con.{}", "x".repeat(300));
         let clean = sanitize(&reserved).unwrap();
         assert!(clean.len() <= MAX_COMPONENT && clean.starts_with("_con."));

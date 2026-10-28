@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/artifacts/copycat-relay"
@@ -16,7 +15,6 @@ cp target/x86_64-unknown-linux-musl/release/copycat-relay "$OUT/bin/amd64/"
 cp target/aarch64-unknown-linux-musl/release/copycat-relay "$OUT/bin/arm64/"
 cp deploy/docker/Dockerfile deploy/docker/compose.yml deploy/docker/setup.sh "$OUT/"
 cp deploy/install-relay.sh deploy/copycat-relay.service "$OUT/"
-
 TAR="$ROOT/artifacts/copycat-relay.tar"
 tar -C "$ROOT/artifacts" --owner=0 --group=0 --exclude=copycat-relay/bin -cf "$TAR" copycat-relay
 tar -C "$ROOT/artifacts" --owner=0 --group=0 --mode=0755 -rf "$TAR" copycat-relay/bin

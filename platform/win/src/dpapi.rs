@@ -21,7 +21,6 @@ fn take(out: CRYPT_INTEGER_BLOB) -> Vec<u8> {
 pub fn protect(data: &[u8], entropy: &[u8]) -> Result<Vec<u8>> {
     let (input, ent) = (blob(data), blob(entropy));
     let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
-
     let ok = unsafe {
         CryptProtectData(
             &input,
@@ -42,7 +41,6 @@ pub fn protect(data: &[u8], entropy: &[u8]) -> Result<Vec<u8>> {
 pub fn unprotect(data: &[u8], entropy: &[u8]) -> Result<Vec<u8>> {
     let (input, ent) = (blob(data), blob(entropy));
     let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
-
     let ok = unsafe {
         CryptUnprotectData(
             &input,

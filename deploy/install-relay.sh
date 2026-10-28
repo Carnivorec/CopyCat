@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-
 set -euo pipefail
 
 BIN_SRC="${1:-target/release/copycat-relay}"

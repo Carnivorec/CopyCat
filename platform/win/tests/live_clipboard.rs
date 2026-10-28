@@ -59,12 +59,10 @@ fn write_read_roundtrip_and_watch() {
 fn clipboard_is_never_left_open() {
     let w = Watcher::spawn(|| {}).unwrap();
     let original = clipboard::read(w.hwnd()).unwrap();
-
     for i in 0..50 {
         let reps = vec![(MIME_TEXT.to_string(), format!("循环 {i}").into_bytes())];
         clipboard::write(w.hwnd(), &reps, b"x").unwrap();
         let _ = clipboard::read(w.hwnd()).unwrap();
-
         assert!(clipboard::write(w.hwnd(), &[(MIME_PNG.to_string(), b"not a png".to_vec())], b"x").is_err());
     }
     assert!(clipboard::read(std::ptr::null_mut()).is_ok(), "剪贴板必须可被再次打开");

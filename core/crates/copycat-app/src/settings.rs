@@ -8,37 +8,21 @@ pub struct Settings {
     pub device_name: String,
     pub sync_images: bool,
     pub lan_enabled: bool,
-
     pub mailbox: bool,
-
     pub relay_enabled: bool,
-
     pub excluded_apps: Vec<String>,
-
     pub receive_dir: String,
-
     pub ask_receive_dir: bool,
-
     pub copy_received: bool,
-
     pub copy_received_image: bool,
-
     pub open_shared_links: bool,
-
     pub send_hotkey: String,
-
     pub relay_confirm_mb: u32,
-
     pub screenshots: bool,
-
     pub screenshot_tools: Vec<String>,
-
     pub screenshot_keep_days: u32,
-
     pub screenshot_max_count: u32,
-
     pub screenshot_max_mb: u32,
-
     pub history_days: u32,
 }
 
@@ -87,7 +71,6 @@ const REMOTE_CONTROL_TOOLS: &[&str] =
     &["gameviewer", "rdpclip", "sunlogin", "todesk", "anydesk", "teamviewer", "rustdesk", "parsec"];
 
 const FILE: &str = "settings.json";
-
 const LEGACY_FILE: &str = "desktop.json";
 
 fn path(dir: &Path) -> PathBuf {

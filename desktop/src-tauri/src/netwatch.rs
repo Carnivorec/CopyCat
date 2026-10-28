@@ -6,7 +6,6 @@ use tracing::info;
 use crate::host::Service;
 
 const EVERY: Duration = Duration::from_secs(5);
-
 const SLEPT: Duration = Duration::from_secs(30);
 
 pub async fn run(svc: Service) {

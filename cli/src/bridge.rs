@@ -20,7 +20,6 @@ pub fn start(node: Node, mut apply: UnboundedReceiver<ClipItem>) -> Result<()> {
         let _ = tx.send(());
     })?;
     let hwnd = watcher.hwnd() as usize;
-
     std::mem::forget(watcher);
 
     let n = node.clone();

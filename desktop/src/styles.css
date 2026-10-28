@@ -120,7 +120,6 @@ svg.lucide { width: 1em; height: 1em; stroke-width: 1.75; flex: none; }
 .page-title { font-family: var(--cjk); font-weight: 900; font-size: clamp(44px, 6vw, 72px); letter-spacing: -.03em; line-height: 1; padding-top: 2px; }
 .page-sub { font-family: var(--cjk); font-size: 14px; margin-top: 12px; color: #555; max-width: 40em; line-height: 1.6; }
 .scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 32px; }
-
 .list, .scroll { margin-right: -14px; padding-right: 8px; scrollbar-gutter: stable; }
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }

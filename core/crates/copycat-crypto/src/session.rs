@@ -8,11 +8,8 @@ pub const NOISE_IK: &str = "Noise_IK_25519_ChaChaPoly_BLAKE2s";
 
 pub const NOISE_MAX: usize = 65535;
 const TAG_LEN: usize = 16;
-
 pub const MAX_CHUNK: usize = NOISE_MAX - TAG_LEN - 1;
-
 pub const MAX_MESSAGE: usize = 2 * 1024 * 1024;
-
 pub const REKEY_INTERVAL: u64 = 1 << 16;
 
 const FLAG_FINAL: u8 = 0;
@@ -242,7 +239,6 @@ pub(crate) mod tests {
         let b = DeviceIdentity::generate().unwrap();
         let mallory = DeviceIdentity::generate().unwrap();
         let p = session_prologue(&[0u8; 32], PathKind::Lan);
-
         let (_, m1) = Initiator::start(&a, &b.dh_public(), &p).unwrap();
         assert!(Responder::read(&mallory, &p, &m1).is_err());
     }

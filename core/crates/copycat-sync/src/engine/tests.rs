@@ -144,7 +144,6 @@ fn lost_sync_request_is_retried() {
     let mut net = Net::new(&[a, b], EngineConfig::default());
     net.connect(a, b);
     net.settle();
-
     let ea = net.engines.get_mut(&a).unwrap();
     ea.peer_disconnected(&b);
     let _lost = ea.peer_connected(b);
@@ -162,7 +161,6 @@ fn lost_sync_request_is_retried() {
     net.settle();
     assert_eq!(text_of(net.applied[&b].last().unwrap()), "之后");
     assert_eq!(net.engines[&a].waiting_peers().count(), 0);
-
     assert!(net.engines.get_mut(&a).unwrap().tick(now + 60_000).is_empty());
 }
 
@@ -177,7 +175,6 @@ fn offline_items_delivered_after_reconnect() {
     net.settle();
     assert_eq!(net.keys(a).len(), 3);
     assert_eq!(net.keys(a), net.keys(b));
-
     assert_eq!(net.engines[&a].applied(), net.engines[&b].applied());
 }
 
@@ -188,7 +185,6 @@ fn in_flight_messages_lost_on_disconnect_are_resent() {
     net.connect(a, b);
     net.settle();
     net.copy(a, "会丢失的消息");
-
     net.disconnect(a, b);
     assert!(net.keys(b).is_empty());
     net.connect(a, b);
@@ -219,7 +215,7 @@ fn echo_is_suppressed_once() {
     let fp = item.fingerprint().unwrap();
     let eb = net.engines.get_mut(&b).unwrap();
     assert!(eb.is_echo(&fp, net.now), "刚写入的远端内容应被识别为回声");
-    assert!(!eb.is_echo(&fp, net.now), "回声只抑制一次，之后主人再复制同一内容应正常同步");
+    assert!(!eb.is_echo(&fp, net.now), "回声只抑制一次，之后用户再复制同一内容应正常同步");
 }
 
 #[test]
@@ -243,7 +239,6 @@ fn current_content_matches_latest_item_only() {
     let first = net.copy(a, "hello").fingerprint().unwrap();
     net.settle();
     let eb = net.engines.get_mut(&b).unwrap();
-
     assert!(eb.is_echo(&first, net.now));
     assert!(eb.is_current_content(&first));
     let second = net.copy(b, "world").fingerprint().unwrap();
@@ -261,7 +256,6 @@ fn older_item_does_not_overwrite_clipboard() {
     net.copy(b, "新的");
     net.connect(a, b);
     net.settle();
-
     assert!(net.applied.get(&b).is_none_or(|v| v.is_empty()));
     assert_eq!(text_of(net.applied[&a].last().unwrap()), "新的");
 }
@@ -291,7 +285,6 @@ fn replayed_offline_batch_is_ignored() {
     let first = eb.on_offline_batch(batch.clone(), 20);
     assert!(first.iter().any(|e| matches!(e, Effect::Apply(_))));
     assert!(eb.on_offline_batch(batch, 30).is_empty(), "重放的批次必须没有任何副作用");
-
     let fx = ea.local_copy(text("两次"), 40);
     let Effect::Store(newer) = &fx[0] else { panic!() };
     let applied = eb.on_offline_batch(app::ClipBatch { items: vec![newer.to_proto()], advances: vec![] }, 50);
@@ -335,7 +328,6 @@ fn forgotten_item_is_not_resynced() {
     let fx = net.engines.get_mut(&b).unwrap().forget(&it.id);
     assert!(matches!(&fx[..], [Effect::Forget(v)] if v.len() == 1));
     assert!(net.keys(b).is_empty());
-
     net.disconnect(a, b);
     net.connect(a, b);
     net.settle();
@@ -387,7 +379,6 @@ fn large_backlog_is_split_and_large_reps_are_not_inlined() {
     let (a, b) = (dev(1), dev(2));
     let mut ea = Engine::new(a, EngineConfig::default());
     ea.set_members([a, b]);
-
     for i in 0..6u8 {
         ea.local_copy(vec![Rep::from_bytes("image/png", vec![i; 600 * 1024])], 10 + u64::from(i));
     }
@@ -483,7 +474,6 @@ proptest! {
         let max_hlc = net.engines[&ids[0]].history(u64::MAX / 2).first().map(|i| i.hlc);
         for id in &ids {
             prop_assert_eq!(net.engines[id].applied(), max_hlc);
-
             if let Some(v) = net.applied.get(id) {
                 prop_assert!(v.windows(2).all(|w| w[0].hlc < w[1].hlc));
             }
@@ -523,7 +513,6 @@ fn future_timestamp_does_not_suppress_later_items() {
     let fx = eb.on_offline_batch(offline(std::slice::from_ref(&normal)), later);
     assert!(applies(&fx), "正常时间的新内容被未来时间戳压制");
     assert!(eb.is_current(&normal) && !eb.is_current(&poison));
-
     assert_eq!(eb.history(later)[0].id, normal.id);
 
     let fx = eb.local_copy(text("本机"), later + 10);

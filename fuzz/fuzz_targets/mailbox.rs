@@ -15,7 +15,6 @@ fuzz_target!(|data: &[u8]| {
     let (sender, recipient) = ids();
     let ctx = MailboxContext { group_id: &[1; 32], sender: sender.id(), recipient: recipient.id(), msg_id: b"m" };
     assert!(mailbox::open(recipient, &sender.dh_public(), &ctx, data).is_err(), "随机数据不应解密成功");
-
     if data.len() <= mailbox::MAX_PLAINTEXT {
         let sealed = mailbox::seal(sender, &recipient.dh_public(), &ctx, data).unwrap();
         let cut = data.first().map_or(0, |b| usize::from(*b)) % sealed.len();

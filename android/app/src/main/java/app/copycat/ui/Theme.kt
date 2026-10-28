@@ -40,7 +40,6 @@ object F {
         Font(R.font.plex_mono_medium, FontWeight.Medium),
         Font(R.font.plex_mono_semibold, FontWeight.SemiBold),
     )
-
     val Cjk = FontFamily.Default
 }
 

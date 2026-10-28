@@ -8,22 +8,16 @@ use serde::Serialize;
 use tracing::{debug, info};
 
 pub const MIME_HTML: &str = "text/html";
-
 pub const RECEIVE_DIR: &str = "/storage/emulated/0/Download/CopyCat";
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Action {
     Write { text: String, html: Option<String>, mark: bool },
-
     Event { json: String },
-
     Attach,
-
     Finished { json: String },
-
     Removed { paths: Vec<String> },
-
     Exit,
 }
 
@@ -65,7 +59,6 @@ pub struct AndroidHost {
     key: [u8; 32],
     device_name: String,
     actions: Sender<Action>,
-
     last: Arc<Mutex<Option<Clip>>>,
 }
 
@@ -102,7 +95,6 @@ impl Host for AndroidHost {
         let clip = Clip::from_item(&item);
         let Some(text) = clip.text.clone().filter(|t| !t.is_empty()) else {
             debug!("暂不支持写入非文本内容");
-
             return if remote { Ok(()) } else { Err("手机上暂时只能复制文字".into()) };
         };
         if remote {
@@ -217,11 +209,9 @@ mod tests {
     fn local_clip_dedupes_and_remote_write_marks_last() {
         let dir = tempfile::tempdir().unwrap();
         let d = Daemon::start(dir.path().to_path_buf(), [7; 32], "测试手机".into()).unwrap();
-
         let c = Clip { text: Some("一段文字".into()), html: None };
         d.local_clip(c.clone(), None);
         assert_eq!(d.last.lock().unwrap().as_ref(), Some(&c));
-
         let item = ClipItem {
             id: [1; 16],
             origin: copycat_core::DeviceId([2; 16]),

@@ -171,13 +171,9 @@ mod tests {
         );
         let g = [1u8; 32];
         let c = seal(&a, &b.dh_public(), &ctx(&g, &a, &b, b"m1"), b"hi").unwrap();
-
         assert!(open(&b, &m.dh_public(), &ctx(&g, &a, &b, b"m1"), &c).is_err());
-
         assert!(open(&b, &a.dh_public(), &ctx(&g, &a, &b, b"m2"), &c).is_err());
-
         assert!(open(&b, &a.dh_public(), &ctx(&[2u8; 32], &a, &b, b"m1"), &c).is_err());
-
         assert!(open(&m, &a.dh_public(), &ctx(&g, &a, &m, b"m1"), &c).is_err());
     }
 
@@ -189,14 +185,11 @@ mod tests {
         let c = seal(&a, &b.dh_public(), &ctx(&g, &a, &b, b"m"), &pt).unwrap();
         let msgs = split_msgs(&c).unwrap();
         assert_eq!(msgs.len(), 3);
-
         let truncated_len = c.len() - 4 - msgs[2].len();
         assert!(open(&b, &a.dh_public(), &ctx(&g, &a, &b, b"m"), &c[..truncated_len]).is_err());
-
         let mut t = c.clone();
         t[100] ^= 1;
         assert!(open(&b, &a.dh_public(), &ctx(&g, &a, &b, b"m"), &t).is_err());
-
         let mut extra = c.clone();
         push_msg(&mut extra, &[0u8; 40]);
         assert!(open(&b, &a.dh_public(), &ctx(&g, &a, &b, b"m"), &extra).is_err());

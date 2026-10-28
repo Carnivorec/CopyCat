@@ -19,7 +19,6 @@ use crate::{CoreError, Node, NodeConfig, NodeEvent, RelayConf, Result, now_ms, s
 
 const CONFIRM_TIMEOUT: Duration = Duration::from_secs(180);
 const STEP_TIMEOUT: Duration = Duration::from_secs(30);
-
 const LAN_DIAL: Duration = Duration::from_secs(3);
 
 enum Channel {
@@ -202,7 +201,6 @@ pub(crate) async fn join(
     store.save_identity(&identity)?;
     store.set_group(roster.group_id())?;
     store.add_roster_ops(&roster.ops_raw())?;
-
     save_relay(&store, &RelayConf { relay: invite_relay, version: 0, author: None })?;
     let hints = if lan.is_empty() { Vec::new() } else { vec![(inviter_id, lan)] };
     Ok(crate::actor::spawn(store, cfg, Arc::new(identity), roster, hints))

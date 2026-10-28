@@ -42,15 +42,13 @@ fn api(e: windows::core::Error) -> WinError {
 }
 
 fn with_policy<T: Send + 'static>(f: impl FnOnce(&INetFwPolicy2) -> Result<T> + Send + 'static) -> Result<T> {
-    std::thread::spawn(move || {
-        unsafe {
-            CoInitializeEx(None, COINIT_MULTITHREADED).ok().map_err(api)?;
-            let r = CoCreateInstance::<_, INetFwPolicy2>(&NetFwPolicy2, None, CLSCTX_INPROC_SERVER)
-                .map_err(api)
-                .and_then(|p| f(&p));
-            CoUninitialize();
-            r
-        }
+    std::thread::spawn(move || unsafe {
+        CoInitializeEx(None, COINIT_MULTITHREADED).ok().map_err(api)?;
+        let r = CoCreateInstance::<_, INetFwPolicy2>(&NetFwPolicy2, None, CLSCTX_INPROC_SERVER)
+            .map_err(api)
+            .and_then(|p| f(&p));
+        CoUninitialize();
+        r
     })
     .join()
     .unwrap_or(Err(WinError::Api("Windows 防火墙", 0)))
@@ -87,42 +85,40 @@ unsafe fn exe_rules(policy: &INetFwPolicy2, exe: &str) -> windows::core::Result<
 
 pub fn status(exe: &Path) -> Result<Status> {
     let exe = exe.to_string_lossy().into_owned();
-    with_policy(move |p| {
-        unsafe {
-            let active = p.CurrentProfileTypes().map_err(api)?;
-            let (mut allow, mut block) = (0, 0);
-            for r in exe_rules(p, &exe).map_err(api)? {
-                let profiles = r.Profiles().map_err(api)?;
-                let local_any = any_port(&r.LocalPorts().map_err(api)?.to_string());
-                if r.Action().map_err(api)? == NET_FW_ACTION_BLOCK {
-                    if local_any {
-                        block |= profiles;
-                    }
-                } else if local_any
-                    && any_port(&r.RemotePorts().map_err(api)?.to_string())
-                    && any_lan(&r.RemoteAddresses().map_err(api)?.to_string())
-                {
-                    allow |= profiles;
+    with_policy(move |p| unsafe {
+        let active = p.CurrentProfileTypes().map_err(api)?;
+        let (mut allow, mut block) = (0, 0);
+        for r in exe_rules(p, &exe).map_err(api)? {
+            let profiles = r.Profiles().map_err(api)?;
+            let local_any = any_port(&r.LocalPorts().map_err(api)?.to_string());
+            if r.Action().map_err(api)? == NET_FW_ACTION_BLOCK {
+                if local_any {
+                    block |= profiles;
                 }
+            } else if local_any
+                && any_port(&r.RemotePorts().map_err(api)?.to_string())
+                && any_lan(&r.RemoteAddresses().map_err(api)?.to_string())
+            {
+                allow |= profiles;
             }
-            let mut state = State::Open;
-            for t in [NET_FW_PROFILE2_DOMAIN, NET_FW_PROFILE2_PRIVATE, NET_FW_PROFILE2_PUBLIC] {
-                if active & t.0 == 0 || p.get_FirewallEnabled(t).map_err(api)? != VARIANT_TRUE {
-                    continue;
-                }
-                let s = if p.get_BlockAllInboundTraffic(t).map_err(api)? == VARIANT_TRUE {
-                    State::BlockAll
-                } else if block & t.0 != 0 {
-                    State::Blocked
-                } else if allow & t.0 == 0 && p.get_DefaultInboundAction(t).map_err(api)? != NET_FW_ACTION_ALLOW {
-                    State::NoRule
-                } else {
-                    State::Open
-                };
-                state = worse(state, s);
-            }
-            Ok(Status { state, public: active & NET_FW_PROFILE2_PUBLIC.0 != 0 })
         }
+        let mut state = State::Open;
+        for t in [NET_FW_PROFILE2_DOMAIN, NET_FW_PROFILE2_PRIVATE, NET_FW_PROFILE2_PUBLIC] {
+            if active & t.0 == 0 || p.get_FirewallEnabled(t).map_err(api)? != VARIANT_TRUE {
+                continue;
+            }
+            let s = if p.get_BlockAllInboundTraffic(t).map_err(api)? == VARIANT_TRUE {
+                State::BlockAll
+            } else if block & t.0 != 0 {
+                State::Blocked
+            } else if allow & t.0 == 0 && p.get_DefaultInboundAction(t).map_err(api)? != NET_FW_ACTION_ALLOW {
+                State::NoRule
+            } else {
+                State::Open
+            };
+            state = worse(state, s);
+        }
+        Ok(Status { state, public: active & NET_FW_PROFILE2_PUBLIC.0 != 0 })
     })
 }
 
@@ -161,28 +157,25 @@ unsafe fn remove_own(policy: &INetFwPolicy2, exe: &str) -> windows::core::Result
 
 pub fn allow(exe: &Path) -> Result<()> {
     let exe = exe.to_string_lossy().into_owned();
-    with_policy(move |p| {
-        unsafe {
-            for r in exe_rules(p, &exe).map_err(api)? {
-                if r.Action().map_err(api)? == NET_FW_ACTION_BLOCK
-                    && r.Protocol().map_err(api)? == NET_FW_IP_PROTOCOL_UDP.0
-                {
-                    r.SetEnabled(VARIANT_FALSE).map_err(api)?;
-                }
+    with_policy(move |p| unsafe {
+        for r in exe_rules(p, &exe).map_err(api)? {
+            if r.Action().map_err(api)? == NET_FW_ACTION_BLOCK && r.Protocol().map_err(api)? == NET_FW_IP_PROTOCOL_UDP.0
+            {
+                r.SetEnabled(VARIANT_FALSE).map_err(api)?;
             }
-            remove_own(p, &exe).map_err(api)?;
-            let r: INetFwRule = CoCreateInstance(&NetFwRule, None, CLSCTX_INPROC_SERVER).map_err(api)?;
-            r.SetName(&BSTR::from(rule_name(&exe))).map_err(api)?;
-            r.SetDescription(&BSTR::from("让同一局域网内的设备直接连到本机（剪贴板与文件同步）")).map_err(api)?;
-            r.SetGrouping(&BSTR::from("CopyCat")).map_err(api)?;
-            r.SetApplicationName(&BSTR::from(exe.as_str())).map_err(api)?;
-            r.SetProtocol(NET_FW_IP_PROTOCOL_UDP.0).map_err(api)?;
-            r.SetDirection(NET_FW_RULE_DIR_IN).map_err(api)?;
-            r.SetProfiles(NET_FW_PROFILE2_ALL.0).map_err(api)?;
-            r.SetAction(NET_FW_ACTION_ALLOW).map_err(api)?;
-            r.SetEnabled(VARIANT_TRUE).map_err(api)?;
-            p.Rules().map_err(api)?.Add(&r).map_err(api)
         }
+        remove_own(p, &exe).map_err(api)?;
+        let r: INetFwRule = CoCreateInstance(&NetFwRule, None, CLSCTX_INPROC_SERVER).map_err(api)?;
+        r.SetName(&BSTR::from(rule_name(&exe))).map_err(api)?;
+        r.SetDescription(&BSTR::from("让同一局域网内的设备直接连到本机（剪贴板与文件同步）")).map_err(api)?;
+        r.SetGrouping(&BSTR::from("CopyCat")).map_err(api)?;
+        r.SetApplicationName(&BSTR::from(exe.as_str())).map_err(api)?;
+        r.SetProtocol(NET_FW_IP_PROTOCOL_UDP.0).map_err(api)?;
+        r.SetDirection(NET_FW_RULE_DIR_IN).map_err(api)?;
+        r.SetProfiles(NET_FW_PROFILE2_ALL.0).map_err(api)?;
+        r.SetAction(NET_FW_ACTION_ALLOW).map_err(api)?;
+        r.SetEnabled(VARIANT_TRUE).map_err(api)?;
+        p.Rules().map_err(api)?.Add(&r).map_err(api)
     })
 }
 

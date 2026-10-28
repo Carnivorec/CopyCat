@@ -20,10 +20,8 @@ type Ctx = {
   ov: Overview;
   refresh(): void;
   toast(msg: string): void;
-
   pending: string[];
   setPending(p: string[]): void;
-
   over: boolean;
 };
 export const AppCtx = createContext<Ctx>(null as never);
@@ -47,7 +45,6 @@ export function App() {
   const refresh = useCallback(() => {
     if (!api) return;
     clearTimeout(timer.current);
-
     timer.current = window.setTimeout(() => api.overview().then(setOv).catch(() => {}), 40);
   }, [api]);
 
@@ -63,7 +60,6 @@ export function App() {
         refresh();
       }),
       api.on("cc:revoked", () => setRevoked(true)),
-
       api.on("cc:transfer", (t) =>
         setOv((o) => {
           if (!o) return o;
@@ -73,7 +69,6 @@ export function App() {
         }),
       ),
       api.on("cc:shared", (s) => toastRef.current(s.opened ? `已打开 ${s.device} 分享的链接` : `${s.device} 分享的文字已复制`)),
-
       api.onDrop((e) => {
         setOver(e.over);
         if (e.paths?.length) {

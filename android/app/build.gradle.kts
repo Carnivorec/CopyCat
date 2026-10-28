@@ -46,7 +46,6 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
-
             it.jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED", "--add-opens=java.base/java.io=ALL-UNNAMED")
             it.maxHeapSize = "2g"
         }
@@ -66,9 +65,7 @@ val cargoCompile by tasks.registering(Exec::class) {
     inputs.property("abis", abis)
     outputs.dir("build/rustJniLibs")
 }
-
 val abiTriples = mapOf("arm64-v8a" to "aarch64-linux-android", "x86_64" to "x86_64-linux-android")
-
 val cargoTargetDir = System.getenv("CARGO_TARGET_DIR")?.takeIf { it.isNotBlank() }?.let(::File) ?: File(rootDir.parentFile, "target")
 val cargoBuild by tasks.registering(Copy::class) {
     dependsOn(cargoCompile)
@@ -98,7 +95,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.kotlinx.coroutines.android)
-
     implementation(libs.camera.camera2)
     implementation(libs.camera.lifecycle)
     implementation(libs.camera.compose)

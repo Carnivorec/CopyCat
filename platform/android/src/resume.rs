@@ -6,12 +6,10 @@ use tracing::warn;
 use crate::daemon::AndroidHost;
 
 const CHECK_EVERY: Duration = Duration::from_secs(2);
-
 const MIN_SLEEP: Duration = Duration::from_secs(30);
 
 fn clock(id: libc::clockid_t) -> Duration {
     let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-
     unsafe { libc::clock_gettime(id, &mut ts) };
     Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32)
 }

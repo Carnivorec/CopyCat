@@ -22,5 +22,5 @@ node_modules/
 *.p12
 *.pem
 local.properties
-
 /deploy/docker/data
+

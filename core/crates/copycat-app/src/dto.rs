@@ -6,7 +6,6 @@ use crate::transfer::TransferDto;
 
 pub const MIME_TEXT: &str = "text/plain";
 pub const MIME_PNG: &str = "image/png";
-
 const PREVIEW_CHARS: usize = 600;
 
 #[derive(Serialize, Clone)]
@@ -19,7 +18,6 @@ pub struct DeviceDto {
     pub me: bool,
     pub relay: bool,
     pub lan: bool,
-
     pub screenshots: bool,
 }
 
@@ -35,7 +33,6 @@ pub struct ClipDto {
     pub text: Option<String>,
     pub chars: usize,
     pub has_image: bool,
-
     pub pending: bool,
     pub size: u64,
 }
@@ -46,7 +43,6 @@ pub struct RelayDto {
     pub addr: String,
     pub configured: bool,
     pub connected: bool,
-
     pub enabled: bool,
 }
 
@@ -61,9 +57,7 @@ pub struct Overview {
     pub settings: Settings,
     pub paused: bool,
     pub lan_port: Option<u16>,
-
     pub transfers: Vec<TransferDto>,
-
     pub receive_dir: String,
 }
 
@@ -92,7 +86,6 @@ pub fn devices(members: &[DeviceRecord], status: &NodeStatus) -> Vec<DeviceDto> 
             }
         })
         .collect();
-
     v.sort_by(|a, b| b.me.cmp(&a.me).then_with(|| a.name.cmp(&b.name)));
     v
 }

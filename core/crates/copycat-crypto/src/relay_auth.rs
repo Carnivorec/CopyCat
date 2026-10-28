@@ -42,7 +42,6 @@ mod tests {
         assert!(verify(&a.sign_pub(), b"nonce", b"relay", b"tls2", &sig).is_err());
         assert!(verify(&a.sign_pub(), b"nonce2", b"relay", b"tls1", &sig).is_err());
         assert!(verify(&a.sign_pub(), b"nonce", b"relay2", b"tls1", &sig).is_err());
-
         assert!(verify(&a.sign_pub(), b"nonc", b"erelay", b"tls1", &sig).is_err());
     }
 

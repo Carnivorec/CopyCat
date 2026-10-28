@@ -413,7 +413,6 @@ mod tests {
         let mut fx = e.local_copy(vec![Rep::from_bytes("text/plain", b"a".to_vec())], 10);
         fx.extend(e.local_copy(vec![Rep::from_bytes("text/plain", b"b".to_vec())], 11));
         s.apply_effects(&fx).unwrap();
-
         s.conn.execute("UPDATE items SET body = (SELECT body FROM items WHERE seq = 2) WHERE seq = 1", []).unwrap();
         assert!(s.items().is_err());
     }

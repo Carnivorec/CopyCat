@@ -18,11 +18,8 @@ sealed interface Phase {
     data object NoRoot : Phase
     data class Failed(val reason: String) : Phase
     data object Ready : Phase
-
     data object Wiping : Phase
-
     data object Wiped : Phase
-
     data class WipeFailed(val reason: String) : Phase
 }
 
@@ -42,7 +39,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     init {
         connect()
         viewModelScope.launch { DaemonClient.events.collect(::onEvent) }
-
         viewModelScope.launch {
             DaemonClient.connected.collect { b ->
                 if (b == null && phase.value == Phase.Ready) {
@@ -78,7 +74,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun refresh() {
         refreshJob?.cancel()
-
         refreshJob = viewModelScope.launch {
             delay(40)
             runCatching { Parse.overview(DaemonClient.request("overview") as JSONObject) }.onSuccess { overview.value = it }
@@ -95,7 +90,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
             "revoked" -> revoked.value = true
             "join-sas" -> joinSas.value = e.getString("data")
-
             "transfer" -> runCatching { Parse.transfer(e.getJSONObject("data")) }.onSuccess { t ->
                 overview.value = overview.value?.let { ov ->
                     val list = if (ov.transfers.any { it.id == t.id }) ov.transfers.map { if (it.id == t.id) t else it } else listOf(t) + ov.transfers

@@ -8,23 +8,16 @@ use crate::hlc::{Hlc, HlcClock};
 use crate::item::{ClipItem, Rep};
 
 const MAX_EXTRA: usize = 1024;
-
 const MAX_ORIGINS: usize = 256;
-
 const SYNC_RETRY_MS: u64 = 10_000;
-
 pub const WIRE_INLINE: usize = 768 * 1024;
-
 const WIRE_BATCH: usize = 1536 * 1024;
 
 #[derive(Clone, Debug)]
 pub struct EngineConfig {
     pub retention_per_origin: usize,
-
     pub retention_ms: u64,
-
     pub max_batch: usize,
-
     pub echo_window_ms: u64,
 }
 
@@ -90,11 +83,8 @@ impl Mark {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
     Send { to: DeviceId, msg: AppMessage },
-
     Apply(ClipItem),
-
     Store(ClipItem),
-
     Forget(Vec<(DeviceId, u64)>),
 }
 
@@ -109,9 +99,7 @@ pub struct Snapshot {
 #[derive(Debug, Default)]
 struct Peer {
     known: BTreeMap<DeviceId, Mark>,
-
     ready: bool,
-
     asked_ms: u64,
 }
 
@@ -124,7 +112,6 @@ pub struct Engine {
     marks: BTreeMap<DeviceId, Mark>,
     peers: BTreeMap<DeviceId, Peer>,
     applied: Option<Hlc>,
-
     applied_id: Option<[u8; 16]>,
     members: Option<BTreeSet<DeviceId>>,
     recent_writes: VecDeque<([u8; 32], u64)>,
@@ -172,7 +159,6 @@ impl Engine {
         if let Some(a) = self.applied {
             let capped = a.capped(now_ms);
             self.applied = Some(capped);
-
             if (capped.wall_ms, capped.counter) > self.clock.last() {
                 self.clock = HlcClock::restore(self.me, capped.wall_ms, capped.counter);
             }
@@ -265,7 +251,6 @@ impl Engine {
         self.next_seq += 1;
         self.marks.entry(self.me).or_default().insert(item.seq);
         self.items.insert((self.me, item.seq), item.clone());
-
         self.applied = Some(self.applied.map_or(hlc, |a| a.capped(now_ms).max(hlc)));
         self.applied_id = Some(item.id);
         let mut fx = vec![Effect::Store(item)];
@@ -399,7 +384,6 @@ impl Engine {
         let mut best: Option<ClipItem> = None;
         for p in b.items {
             let Ok(mut item) = ClipItem::from_proto(p) else { continue };
-
             item.hlc = item.hlc.capped(now_ms);
             if !self.allowed(&item.origin) {
                 continue;
@@ -415,7 +399,6 @@ impl Engine {
             mark.insert(item.seq);
             self.clock.observe(&item.hlc, now_ms);
             self.items.insert((item.origin, item.seq), item.clone());
-
             if self.applied.is_none_or(|a| item.hlc > a.capped(now_ms))
                 && best.as_ref().is_none_or(|b| item.hlc > b.hlc)
             {
@@ -463,7 +446,6 @@ impl Engine {
             let theirs = peer.known.get(origin).cloned().unwrap_or_default();
             let retained: Vec<&ClipItem> =
                 self.items.range((*origin, 0)..=(*origin, u64::MAX)).map(|(_, v)| v).collect();
-
             let floor = retained.first().map_or(mine.contiguous + 1, |it| it.seq);
             let upto = floor.saturating_sub(1).min(mine.contiguous);
             if upto > theirs.contiguous {
@@ -489,7 +471,6 @@ impl Engine {
 
         let mut advances: Vec<app::Advance> =
             advances.into_iter().map(|(o, upto)| app::Advance { origin: o.0.to_vec(), upto }).collect();
-
         let mut batches: Vec<Vec<app::ClipItem>> = vec![Vec::new()];
         let mut bytes = 0;
         for it in &items {

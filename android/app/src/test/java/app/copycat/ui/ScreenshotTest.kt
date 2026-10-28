@@ -50,12 +50,12 @@ class ScreenshotTest {
     private val min = 60_000L
 
     private val settings = Settings(
-        deviceName = "一加 13", syncImages = true, lanEnabled = true,
+        deviceName = "示例手机", syncImages = true, lanEnabled = true,
         mailbox = true, relayEnabled = true, excludedApps = listOf("com.x8bit.bitwarden", "keepass2android.keepass2android"), screenshots = true,
     )
 
     private val devices = listOf(
-        Device("me", "q2kd8fha", "一加 13", "android", me = true, relay = true, lan = false),
+        Device("me", "q2kd8fha", "示例手机", "android", me = true, relay = true, lan = false),
         Device("pc", "c4y7imnr", "台式机", "windows", me = false, relay = true, lan = true),
         Device("nb", "m3n0pwla", "笔记本", "windows", me = false, relay = true, lan = false),
     )
@@ -65,13 +65,13 @@ class ScreenshotTest {
 
     private val history = listOf(
         clip("01", "482913", "otp", "台式机", false, 1),
-        clip("02", "会议纪要：周五 14:00，三楼会议室，记得带上投影转接头和打印好的季度报表", "text", "一加 13", true, 7),
+        clip("02", "会议纪要：周五 14:00，三楼会议室，记得带上投影转接头和打印好的季度报表", "text", "示例手机", true, 7),
         clip("03", "https://github.com/Carnivorec/CopyCat/releases", "link", "笔记本", false, 14),
         clip("04", "cargo test --workspace", "code", "台式机", false, 21),
-        clip("05", null, "image", "一加 13", true, 28, image = true),
+        clip("05", null, "image", "示例手机", true, 28, image = true),
         clip("06", "Zürich · Basel · Bern", "text", "笔记本", false, 35),
-        clip("07", "今晚七点，老地方见", "text", "一加 13", true, 42),
-        clip("08", "快递取件码 6-3-2107，菜鸟驿站东门", "text", "一加 13", true, 49),
+        clip("07", "今晚七点，老地方见", "text", "示例手机", true, 42),
+        clip("08", "快递取件码 6-3-2107，菜鸟驿站东门", "text", "示例手机", true, 49),
     )
 
     private val mb = 1024L * 1024
@@ -184,7 +184,6 @@ class ScreenshotTest {
     @Test fun settingsUninstall() = scrolledShot("settings-uninstall", "清除")
     @Config(qualifiers = "w360dp-h780dp-xxhdpi")
     @Test fun settingsUninstallNarrow() = scrolledShot("settings-uninstall-360", "清除")
-
     @Config(qualifiers = "w360dp-h780dp-xxhdpi")
     @Test fun settingsBottomNarrow() {
         val model = AppModel(ApplicationProvider.getApplicationContext())
@@ -240,7 +239,6 @@ class ScreenshotTest {
     @Test fun transfersNarrow() = shot("transfers-360", page = Page.Transfer)
 
     @Test fun joinWaiting() {
-
         compose.mainClock.autoAdvance = false
         compose.setContent { JoinWaitingPreview("719191") }
         compose.mainClock.advanceTimeBy(1500)

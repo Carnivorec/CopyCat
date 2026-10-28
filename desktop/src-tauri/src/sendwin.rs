@@ -99,6 +99,5 @@ pub fn show(app: &AppHandle) {
     let _ = w.show();
     let _ = w.unminimize();
     let _ = w.set_focus();
-
     let _ = app.emit_to(LABEL, "cc:send-open", ());
 }

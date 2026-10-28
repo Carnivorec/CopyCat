@@ -13,7 +13,6 @@ use crate::tls::RelayCert;
 use crate::{Result, TransportError};
 
 pub const LAN_ALPN: &[u8] = b"copycat-lan/1";
-
 pub const DEFAULT_PORT: u16 = 47821;
 const SERVER_NAME: &str = "copycat-lan";
 
@@ -39,10 +38,8 @@ fn provider() -> Arc<CryptoProvider> {
 
 fn transport() -> Arc<quinn::TransportConfig> {
     let mut tc = quinn::TransportConfig::default();
-
     tc.keep_alive_interval(None);
     tc.max_idle_timeout(Some(quinn::IdleTimeout::try_from(Duration::from_secs(30 * 60)).expect("合法时长")));
-
     tc.stream_receive_window(quinn::VarInt::from_u32(16 * 1024 * 1024));
     tc.receive_window(quinn::VarInt::from_u32(32 * 1024 * 1024));
     tc.send_window(32 * 1024 * 1024);
@@ -65,7 +62,6 @@ impl LanEndpoint {
             .map_err(|e| TransportError::Tls(e.to_string()))?;
         let mut sc = quinn::ServerConfig::with_crypto(Arc::new(qsc));
         sc.transport_config(transport());
-
         sc.max_incoming(32);
 
         let ip = if loopback_only { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED };
@@ -203,7 +199,6 @@ mod tests {
             let mut c = b.accept().await.unwrap().unwrap();
             let p: Ping = c.read.recv().await.unwrap().unwrap();
             c.write.send(&Ping { nonce: p.nonce + 1 }).await.unwrap();
-
             let _ = c.read.recv::<Ping>().await;
         });
         let mut c = a.connect(addr, Duration::from_secs(2)).await.unwrap();

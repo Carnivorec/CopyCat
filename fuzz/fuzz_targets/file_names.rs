@@ -21,6 +21,5 @@ fuzz_target!(|data: &[u8]| {
         let stem = p.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
         assert!(!RESERVED.contains(&stem.as_str()), "保留设备名：{p:?}");
     }
-
     assert_eq!(sanitize_name(&clean).as_deref(), Some(clean.as_str()));
 });

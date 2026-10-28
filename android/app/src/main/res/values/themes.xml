@@ -4,7 +4,7 @@
         <item name="android:windowBackground">@android:color/white</item>
         <item name="android:colorAccent">#E1251B</item>
     </style>
-
+                           
     <style name="Theme.CopyCat.Sheet" parent="Theme.CopyCat">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>

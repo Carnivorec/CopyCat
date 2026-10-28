@@ -50,7 +50,6 @@ object Notifier {
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setContentIntent(pi)
             .setAutoCancel(true)
-
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setPublicVersion(
                 Notification.Builder(ctx, CHANNEL)

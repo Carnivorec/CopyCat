@@ -39,7 +39,6 @@ pub mod app_message {
         FileChunkAck(FileChunkAck),
         #[prost(message, tag = "14")]
         FileCancel(FileCancel),
-
         #[prost(message, tag = "15")]
         Notice(Notice),
         #[prost(message, tag = "16")]
@@ -63,7 +62,6 @@ pub struct Hello {
     pub protocol_version: u32,
     #[prost(string, tag = "2")]
     pub device_name: String,
-
     #[prost(bytes = "vec", tag = "3")]
     pub roster_digest: Vec<u8>,
     #[prost(string, repeated, tag = "4")]
@@ -84,10 +82,8 @@ pub struct Hlc {
 pub struct Watermark {
     #[prost(bytes = "vec", tag = "1")]
     pub origin: Vec<u8>,
-
     #[prost(uint64, tag = "2")]
     pub contiguous: u64,
-
     #[prost(uint64, repeated, tag = "3")]
     pub extra: Vec<u64>,
 }
@@ -96,7 +92,6 @@ pub struct Watermark {
 pub struct SyncState {
     #[prost(message, repeated, tag = "1")]
     pub marks: Vec<Watermark>,
-
     #[prost(bool, tag = "2")]
     pub reply: bool,
 }
@@ -107,10 +102,8 @@ pub struct Representation {
     pub mime: String,
     #[prost(uint64, tag = "2")]
     pub size: u64,
-
     #[prost(bytes = "vec", tag = "3")]
     pub hash: Vec<u8>,
-
     #[prost(bytes = "vec", optional, tag = "4")]
     pub inline: Option<Vec<u8>>,
 }
@@ -149,12 +142,10 @@ pub struct ClipBatch {
 pub struct ClipFetch {
     #[prost(bytes = "vec", tag = "1")]
     pub item_id: Vec<u8>,
-
     #[prost(uint32, tag = "2")]
     pub rep_index: u32,
     #[prost(uint64, tag = "3")]
     pub offset: u64,
-
     #[prost(uint32, repeated, tag = "4")]
     pub reps: Vec<u32>,
 }
@@ -183,12 +174,10 @@ pub struct RosterOps {
 pub struct RelayConfig {
     #[prost(string, tag = "1")]
     pub addr: String,
-
     #[prost(bytes = "vec", tag = "2")]
     pub key: Vec<u8>,
     #[prost(uint64, tag = "3")]
     pub version: u64,
-
     #[prost(bytes = "vec", tag = "4")]
     pub author: Vec<u8>,
 }
@@ -213,7 +202,6 @@ pub struct FileEntry {
     pub name: String,
     #[prost(uint64, tag = "2")]
     pub size: u64,
-
     #[prost(bytes = "vec", tag = "3")]
     pub hash: Vec<u8>,
 }
@@ -226,28 +214,22 @@ pub struct FileOffer {
     pub files: Vec<FileEntry>,
     #[prost(uint32, tag = "3")]
     pub chunk_size: u32,
-
     #[prost(string, optional, tag = "4")]
     pub text: Option<String>,
-
     #[prost(uint32, tag = "5")]
     pub kind: u32,
-
     #[prost(bytes = "vec", tag = "6")]
     pub clip_item: Vec<u8>,
 }
 
 pub const FILE_KIND_FILES: u32 = 0;
-
 pub const FILE_KIND_SCREENSHOT: u32 = 1;
-
 pub const FILE_KIND_CLIP: u32 = 2;
 
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct FileAccept {
     #[prost(bytes = "vec", tag = "1")]
     pub transfer_id: Vec<u8>,
-
     #[prost(bytes = "vec", repeated, tag = "2")]
     pub have: Vec<Vec<u8>>,
 }
@@ -262,7 +244,6 @@ pub struct FileChunk {
     pub chunk_index: u64,
     #[prost(bytes = "vec", tag = "4")]
     pub data: Vec<u8>,
-
     #[prost(bytes = "vec", tag = "5")]
     pub hash: Vec<u8>,
 }
@@ -295,7 +276,6 @@ pub struct FileDone {
 pub struct HistoryClear {
     #[prost(bool, tag = "1")]
     pub all: bool,
-
     #[prost(bytes = "vec", repeated, tag = "2")]
     pub items: Vec<Vec<u8>>,
 }

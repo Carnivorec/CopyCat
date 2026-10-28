@@ -51,7 +51,6 @@ sealed interface ShareState {
         val confirming: Boolean = false,
         val error: String? = null,
     ) : ShareState {
-
         fun needsConfirm(p: Payload, d: Device): Boolean {
             val mb = ov.settings.relayConfirmMb
             return p is Payload.Files && !d.lan && mb > 0 && p.total > mb * 1024L * 1024L

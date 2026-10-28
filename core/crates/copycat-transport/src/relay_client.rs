@@ -19,28 +19,23 @@ const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
 const TCP_CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 const OUTBOX: usize = 256;
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(10);
-
 const WRITE_STALL: Duration = Duration::from_secs(45);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RelayAddr {
     pub addr: String,
-
     pub key: [u8; 32],
 }
 
 pub enum AuthMode {
     Device { identity: Arc<DeviceIdentity>, roster_ops: Vec<Vec<u8>> },
-
     PairJoin { ticket_id: [u8; 32], relay_auth: [u8; 32] },
 }
 
 #[derive(Debug)]
 pub struct Session {
     pub online: Vec<DeviceId>,
-
     pub pairing: Option<(DeviceId, Vec<u8>)>,
-
     pub quic: bool,
 }
 
@@ -226,7 +221,6 @@ async fn authenticate(
 
     let (out_tx, out_rx) = mpsc::channel::<ClientMessage>(OUTBOX);
     let (ev_tx, ev_rx) = mpsc::channel::<RelayEvent>(OUTBOX);
-
     let stream = !closer.is_quic();
     let ping_every = tuning.keep_alive.filter(|_| stream);
     let dead_after =
@@ -252,7 +246,6 @@ async fn write_loop(
             () = tick(&mut ping) => ClientMessage::new(C::Ping(relay::Ping { nonce: 0 })),
             () = wc.closed() => break,
         };
-
         let ok = tokio::select! {
             r = tokio::time::timeout(WRITE_STALL, w.send(&m)) => match r {
                 Ok(r) => r.is_ok(),

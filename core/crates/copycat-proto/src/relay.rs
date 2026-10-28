@@ -80,7 +80,6 @@ impl ServerMessage {
 pub struct Challenge {
     #[prost(bytes = "vec", tag = "1")]
     pub nonce: Vec<u8>,
-
     #[prost(bytes = "vec", tag = "2")]
     pub relay_id: Vec<u8>,
 }
@@ -91,7 +90,6 @@ pub struct Auth {
     pub device_id: Vec<u8>,
     #[prost(bytes = "vec", tag = "2")]
     pub signature: Vec<u8>,
-
     #[prost(bytes = "vec", repeated, tag = "4")]
     pub roster_ops: Vec<Vec<u8>>,
 }
@@ -102,7 +100,6 @@ pub struct AuthResult {
     pub ok: bool,
     #[prost(string, tag = "2")]
     pub reason: String,
-
     #[prost(bytes = "vec", repeated, tag = "3")]
     pub online: Vec<Vec<u8>>,
 }
@@ -184,7 +181,6 @@ pub struct RosterState {
 pub struct PairRegister {
     #[prost(bytes = "vec", tag = "1")]
     pub ticket_id: Vec<u8>,
-
     #[prost(bytes = "vec", tag = "2")]
     pub relay_auth: Vec<u8>,
     #[prost(uint32, tag = "3")]
@@ -195,7 +191,6 @@ pub struct PairRegister {
 pub struct PairJoin {
     #[prost(bytes = "vec", tag = "1")]
     pub ticket_id: Vec<u8>,
-
     #[prost(bytes = "vec", tag = "2")]
     pub proof: Vec<u8>,
 }
@@ -204,7 +199,6 @@ pub struct PairJoin {
 pub struct PairAccepted {
     #[prost(bytes = "vec", tag = "1")]
     pub peer: Vec<u8>,
-
     #[prost(bytes = "vec", tag = "2")]
     pub temp_id: Vec<u8>,
 }
@@ -215,7 +209,6 @@ pub struct Error {
     pub code: u32,
     #[prost(string, tag = "2")]
     pub message: String,
-
     #[prost(bytes = "vec", tag = "3")]
     pub context: Vec<u8>,
 }

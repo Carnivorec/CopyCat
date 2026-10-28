@@ -82,7 +82,6 @@ class FilesProvider : ContentProvider() {
         }
 
         fun viewIntent(path: String, dir: Boolean): Intent = if (dir) {
-
             val rel = path.removePrefix("/storage/emulated/0/").trimEnd('/')
             Intent(Intent.ACTION_VIEW)
                 .setDataAndType(DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$rel"), DocumentsContract.Document.MIME_TYPE_DIR)

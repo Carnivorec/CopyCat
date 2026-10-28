@@ -114,7 +114,6 @@ function HeroItem(props: { clip: Clip | null; searching: boolean; leaving: boole
   const [img, setImg] = useState<string | null>(null);
   const gone = useRef(onGone);
   gone.current = onGone;
-
   useLayoutEffect(() => {
     if (!animate) return;
     const m = mo(ref.current!);
@@ -224,7 +223,6 @@ function Topology() {
   const { ov } = useApp();
   const ref = useRef<SVGSVGElement>(null);
   const [W, setW] = useState(880);
-
   const [names, setNames] = useState({ me: 110, peer: 180 });
   const me = ov.devices.find((d) => d.me);
   const others = ov.devices.filter((d) => !d.me);
@@ -237,7 +235,6 @@ function Topology() {
     const next = { me: len(".nd.me text"), peer: len(".nd.peer text.nm") };
     setNames((cur) => (next.me && next.peer && (next.me !== cur.me || next.peer !== cur.peer) ? next : cur));
   }, []);
-
   useLayoutEffect(measure);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -247,7 +244,6 @@ function Topology() {
       measure();
     });
     ro.observe(el);
-
     let alive = true;
     const onVis = () => document.visibilityState === "visible" && measure();
     document.fonts.ready.then(() => alive && measure());
@@ -261,7 +257,6 @@ function Topology() {
     };
   }, [measure, shown]);
   if (!shown) return null;
-
   const ROW = 44;
   const top = 64;
   const H = top + (others.length - 1) * ROW + 22;
@@ -437,7 +432,6 @@ function InvitePanel() {
     m.O.set(0);
     m.Y.to(0, P.bouncy);
     m.O.to(1, P.gentle);
-
     const b = bar.current!;
     b.style.transition = "none";
     b.style.transform = "scaleX(1)";
@@ -546,7 +540,6 @@ function comboOf(e: React.KeyboardEvent): string | null {
   if (/^(Control|Alt|Shift|Meta|OS)/.test(code) || !code) return null;
   const key = code.replace(/^Key/, "").replace(/^Digit/, "");
   const mods = MODS.filter(([k]) => e[k as "ctrlKey"]).map(([, n]) => n);
-
   if (!mods.length && !/^F\d+$/.test(key)) return null;
   return [...mods, key].join("+");
 }

@@ -12,7 +12,6 @@ use crate::{CryptoError, Result, random};
 
 pub const NOISE_IKPSK2: &str = "Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s";
 pub const URI_PREFIX: &str = "copycat://pair?";
-
 pub const DEFAULT_TTL_MS: u64 = 120_000;
 
 #[derive(Clone)]
@@ -48,11 +47,8 @@ pub struct PairingInvite {
     pub inviter_sign_pub: [u8; 32],
     pub inviter_dh_pub: [u8; 32],
     pub secret: PairingSecret,
-
     pub relay: Option<String>,
-
     pub relay_key: Option<[u8; 32]>,
-
     pub lan: Vec<String>,
     pub expires_at_ms: u64,
 }
@@ -198,10 +194,8 @@ pub struct Joiner {
 
 pub struct JoinerOutcome {
     pub session: Session,
-
     pub inviter: DeviceRecord,
     pub sas: String,
-
     pub confirm: Vec<Vec<u8>>,
 }
 
@@ -332,7 +326,6 @@ mod tests {
         let mut forged = invite.clone();
         forged.secret = PairingSecret::generate().unwrap();
         let (joiner, m1) = Joiner::start(&b, forged, 2000).unwrap();
-
         let (pending, m2) = respond(&a, &ra, &invite.secret, &m1).unwrap();
         assert!(joiner.finish(&m2, &rb).is_err());
         assert!(pending.confirm(&[0u8; 64]).is_err());
@@ -344,7 +337,6 @@ mod tests {
         let mallory = DeviceIdentity::generate().unwrap();
         let rm = DeviceRecord::issue(&mallory, "x", Platform::Windows, 1).unwrap();
         let (joiner, m1) = Joiner::start(&b, invite.clone(), 2000).unwrap();
-
         assert!(respond(&mallory, &rm, &invite.secret, &m1).is_err());
         drop(joiner);
     }
@@ -364,7 +356,6 @@ mod tests {
         assert!(PairingInvite::parse_uri(&good.replace("v=1", "v=2")).is_err());
         assert!(PairingInvite::parse_uri(&format!("{good}&v=1")).is_err());
         assert!(PairingInvite::parse_uri(&good.replace("relay.example.com:443", "evil.example/<script>:443")).is_err());
-
         let other = DeviceIdentity::generate().unwrap();
         let swapped =
             good.replace(&BASE64URL_NOPAD.encode(&invite.inviter_sign_pub), &BASE64URL_NOPAD.encode(&other.sign_pub()));

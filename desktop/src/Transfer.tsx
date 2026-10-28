@@ -15,7 +15,6 @@ const uniq = (a: string[]) => Array.from(new Set(a));
 type PanelProps = {
   paths: string[];
   setPaths(p: string[]): void;
-
   over: boolean;
   compact?: boolean;
   onSent?(ds: Device[]): void;
@@ -188,7 +187,6 @@ function title(t: Transfer): string {
   const first = t.files[0]?.name ?? "";
   const top = first.split("/")[0];
   if (t.count === 1) return baseName(first);
-
   if (first.includes("/") && t.files.every((f) => f.name.startsWith(top + "/"))) return top;
   return `${baseName(first)} 等`;
 }
@@ -221,13 +219,11 @@ function TransferRow({ t, index }: { t: Transfer; index: number }) {
   const [main, sub] = status(t, online);
   const pct = t.total ? t.done / t.total : t.state === "done" ? 1 : 0;
   const bar = useRef<HTMLElement>(null);
-
   useLayoutEffect(() => {
     if (bar.current) mo(bar.current).SX.to(pct, P.gentle);
   }, [pct]);
   useLayoutEffect(() => {
     if (bar.current) mo(bar.current).SX.set(pct);
-
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const size = t.text !== null ? `${t.text.length} 字` : `${t.count > 1 ? `${t.count} 个文件 · ` : ""}${fmtSize(t.total)}`;
@@ -311,7 +307,6 @@ export function SendApp() {
   useEffect(() => {
     if (!api) return;
     const load = () => api.overview().then(setOv).catch(() => {});
-
     const takeSelected = () =>
       api
         .takeSendPaths()

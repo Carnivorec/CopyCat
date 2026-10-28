@@ -16,7 +16,6 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class QrTest {
-
     private val invite = Qr.PREFIX + "v=1&relay=clipboard-relay.example.com%3A8443&fp=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" +
         "&t=exampleticket0123456789abcdef012&pk=abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789&n=%E5%8F%B0%E5%BC%8F%E6%9C%BA"
 

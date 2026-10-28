@@ -103,7 +103,6 @@ private fun Digit(d: Int, style: TextStyle, h: Dp) {
     val pos = remember { Animatable(d.toFloat()) }
     LaunchedEffect(d) { pos.animateTo(d.toFloat(), S.bouncy()) }
     Box(Modifier.height(h).clipToBounds()) {
-
         Column(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).graphicsLayer { translationY = -pos.value * h.toPx() }) {
             for (n in 0..9) Text("$n", style = style.copy(lineHeight = style.fontSize * 1.06f), modifier = Modifier.height(h), maxLines = 1)
         }

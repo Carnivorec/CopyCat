@@ -117,7 +117,6 @@ async fn foreign_group_cannot_register() {
     let (_, genesis) = Roster::create(&x.id, &x.rec, 1).unwrap();
     let r = connect(&relay, AuthMode::Device { identity: x.id.clone(), roster_ops: vec![genesis] }).await;
     assert!(matches!(r, Err(copycat_transport::TransportError::Rejected(_))));
-
     let r = connect(&relay, auth(&a)).await;
     assert!(matches!(r, Err(copycat_transport::TransportError::Rejected(_))));
 }
@@ -139,7 +138,6 @@ async fn device_added_elsewhere_admitted_with_its_roster() {
     let (_hc, _rc, sess) =
         connect(&g.relay, AuthMode::Device { identity: c.id.clone(), roster_ops: g.roster.ops_raw() }).await.unwrap();
     assert_eq!(sess.online, vec![g.a.id.id()]);
-
     next_event(&mut g.ra, |e| matches!(e, RelayEvent::Roster(ops) if ops.len() == 3)).await;
 }
 
@@ -187,7 +185,6 @@ async fn revoked_device_is_kicked_and_cannot_reconnect() {
 
     let r = connect(&relay, auth(&b)).await;
     assert!(r.is_err(), "被吊销的设备不能重新连接");
-
     let r = connect(&relay, AuthMode::Device { identity: b.id.clone(), roster_ops: roster.ops_raw() }).await;
     assert!(r.is_err());
 }
@@ -195,7 +192,6 @@ async fn revoked_device_is_kicked_and_cannot_reconnect() {
 #[tokio::test]
 async fn forged_roster_push_ignored() {
     let Group { relay, ha, mut ra, .. } = setup().await;
-
     let (x, y) = (dev("x"), dev("y"));
     let (mut foreign, _) = Roster::create(&x.id, &x.rec, 1).unwrap();
     let forged = foreign.add(&x.id, &y.rec, 2).unwrap();
@@ -208,7 +204,6 @@ async fn forged_roster_push_ignored() {
         let r = connect(&relay, auth(d)).await;
         assert!(r.is_err(), "伪造名册中的设备不能通过认证");
     }
-
     let r = connect(&relay, AuthMode::Device { identity: y.id.clone(), roster_ops: foreign.ops_raw() }).await;
     assert!(r.is_err());
 }
@@ -235,7 +230,6 @@ async fn mailbox_store_fetch_ack() {
     hb.send(C::MailboxAck(relay::MailboxAck { msg_ids: vec![b"m1".to_vec()] })).await.unwrap();
     hb.send(C::MailboxFetch(relay::MailboxFetch {})).await.unwrap();
     hb.send(C::Ping(relay::Ping { nonce: 2 })).await.unwrap();
-
     let ev = next_event(&mut rb, |e| matches!(e, RelayEvent::Mailbox(_) | RelayEvent::Pong(2))).await;
     assert!(matches!(ev, RelayEvent::Pong(2)));
 }
@@ -303,7 +297,6 @@ async fn tcp_path_full_flow_and_mixed_peers() {
     let (a, b) = (dev("a"), dev("b"));
     let (mut roster, genesis) = Roster::create(&a.id, &a.rec, 1).unwrap();
     let relay = start_relay(*roster.group_id()).await;
-
     let (ha, mut ra, sa) =
         connect_via(&relay, AuthMode::Device { identity: a.id.clone(), roster_ops: vec![genesis] }, PathPref::TcpOnly)
             .await
@@ -387,7 +380,6 @@ async fn tcp_idle_client_is_dropped_but_pinging_client_stays() {
             relay_client::connect(&ep, &relay, &t, auth).await.unwrap()
         }
     };
-
     let (ha, mut ra, _) = connect_tcp(
         AuthMode::Device { identity: a.id.clone(), roster_ops: vec![genesis] },
         tcp(Some(Duration::from_millis(300))),

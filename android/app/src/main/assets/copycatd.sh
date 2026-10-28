@@ -6,10 +6,8 @@ SELF=$ROOT/copycatd.sh
 DATA=/data/local/copycat
 KEY=$ROOT/master.key
 SUPERVISOR=$ROOT/supervisor.pid
-
 WAKE=$ROOT/wake
 STOPPED=$ROOT/stopped
-
 APK_USED=$ROOT/apk
 BOOT=/data/adb/service.d/copycat.sh
 LOG=$DATA/daemon.log
@@ -45,13 +43,11 @@ run_once() {
         x86_64) LIB=$(dirname "$APK")/lib/x86_64 ;;
         *) LIB=$(dirname "$APK")/lib/arm64 ;;
     esac
-
     APP_UID=$(stat -c %u /data/user_de/0/$PKG)
     echo "$APK" > $APK_USED
     if [ -f $LOG ] && [ "$(stat -c %s $LOG)" -gt 1048576 ]; then
         mv -f $LOG $LOG.1
     fi
-
     CLASSPATH="$APK" "$LIB/libcopycatd.so" app_process /system/bin --nice-name=copycatd         app.copycat.daemon.Daemon "$DATA" "$LIB" "$APP_UID" < $KEY >> $LOG 2>&1
 }
 
@@ -95,7 +91,6 @@ start)
         touch $DATA/attach
         [ -z "$(daemon_pid)" ] && touch $WAKE
     else
-
         p=$(daemon_pid)
         [ -n "$p" ] && kill $p && sleep 1
         setsid sh $SELF supervise < /dev/null > /dev/null 2>&1 &
@@ -121,7 +116,6 @@ attach)
     p=$(daemon_pid)
     apk=$(pm path $PKG 2>/dev/null | head -n 1 | cut -d: -f2)
     if [ -n "$p" ] && [ -n "$apk" ] && [ "$(cat $APK_USED 2>/dev/null)" != "$apk" ]; then
-
         log "App 已更新，使用新版本重启守护进程"
         sh $SELF stop > /dev/null
         sh $SELF start

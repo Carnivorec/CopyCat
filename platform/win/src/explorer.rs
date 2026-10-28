@@ -20,7 +20,6 @@ pub fn foreground() -> usize {
 
 fn class_of(hwnd: HWND) -> String {
     let mut buf = [0u16; 64];
-
     let n = unsafe { GetClassNameW(hwnd, &mut buf) };
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
 }
@@ -76,7 +75,6 @@ unsafe fn explorer_browser(windows: &IShellWindows, root: HWND) -> windows::core
             }
             let Ok(sp) = web.cast::<IServiceProvider>() else { continue };
             let Ok(browser) = sp.QueryService::<IShellBrowser>(&SID_STopLevelBrowser) else { continue };
-
             if browser.GetWindow().is_ok_and(|tab| IsWindowVisible(tab).as_bool()) {
                 return Ok(Some(browser));
             }

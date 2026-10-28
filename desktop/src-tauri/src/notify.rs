@@ -50,7 +50,6 @@ fn reveal(path: &str) {
 #[cfg(windows)]
 fn show(app: &AppHandle, title: &str, body: &str, on_click: Option<Box<dyn Fn() + Send>>) {
     use tauri_winrt_notification::Toast;
-
     let id = if tauri::is_dev() { Toast::POWERSHELL_APP_ID.to_owned() } else { app.config().identifier.clone() };
     let mut toast = Toast::new(&id).title(title).text1(body);
     if let Some(f) = on_click {

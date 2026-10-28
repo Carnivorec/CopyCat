@@ -33,7 +33,6 @@ pub fn build(app: &tauri::App) -> tauri::Result<()> {
                 svc.set_paused(now);
                 sync_pause(app, now);
             }
-
             "pause-hour" => app.state::<Service>().pause_for(std::time::Duration::from_secs(3600)),
             "quit" => {
                 let app = app.clone();
