@@ -225,6 +225,7 @@ pub struct FileOffer {
 pub const FILE_KIND_FILES: u32 = 0;
 pub const FILE_KIND_SCREENSHOT: u32 = 1;
 pub const FILE_KIND_CLIP: u32 = 2;
+pub const FILE_KIND_AGENT: u32 = 3;
 
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct FileAccept {

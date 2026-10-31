@@ -62,6 +62,7 @@ pub fn transfer_dto(t: &TransferInfo, members: &[DeviceRecord]) -> TransferDto {
         kind: match t.kind {
             TransferKind::Files => "files",
             TransferKind::Screenshot => "screenshot",
+            TransferKind::Agent => "agent",
         },
         files: t
             .files
@@ -90,31 +91,34 @@ pub fn transfer_dto(t: &TransferInfo, members: &[DeviceRecord]) -> TransferDto {
 pub struct SendSummary {
     pub count: usize,
     pub total: u64,
+    pub largest: u64,
 }
 
-pub fn collect_files(paths: &[PathBuf]) -> Res<(Vec<OutgoingFile>, u64)> {
+pub fn collect_files(paths: &[PathBuf]) -> Res<(Vec<OutgoingFile>, u64, u64)> {
     let mut out = Vec::new();
     let mut total = 0u64;
+    let mut largest = 0u64;
     for p in paths {
         let name = p
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .ok_or_else(|| format!("无法发送 {}", p.display()))?;
-        walk(p, &name, &mut out, &mut total)?;
+        walk(p, &name, &mut out, &mut total, &mut largest)?;
     }
     if out.is_empty() {
         return Err("没有可发送的文件（文件夹是空的）".into());
     }
-    Ok((out, total))
+    Ok((out, total, largest))
 }
 
-fn walk(path: &Path, name: &str, out: &mut Vec<OutgoingFile>, total: &mut u64) -> Res<()> {
+fn walk(path: &Path, name: &str, out: &mut Vec<OutgoingFile>, total: &mut u64, largest: &mut u64) -> Res<()> {
     let meta = std::fs::metadata(path).map_err(|e| format!("无法读取 {name}：{e}"))?;
     if meta.is_file() {
         if out.len() >= MAX_SEND_FILES {
             return Err(format!("一次最多发送 {MAX_SEND_FILES} 个文件"));
         }
         *total += meta.len();
+        *largest = (*largest).max(meta.len());
         out.push(OutgoingFile { name: name.to_owned(), source: FileSource::Path(path.to_path_buf()) });
         return Ok(());
     }
@@ -126,7 +130,7 @@ fn walk(path: &Path, name: &str, out: &mut Vec<OutgoingFile>, total: &mut u64) -
     entries.sort_by_key(|e| e.file_name());
     for e in entries {
         let child = format!("{name}/{}", e.file_name().to_string_lossy());
-        walk(&e.path(), &child, out, total)?;
+        walk(&e.path(), &child, out, total, largest)?;
     }
     Ok(())
 }
@@ -135,7 +139,7 @@ pub fn open_files(files: Vec<(String, File)>) -> Res<(Vec<OutgoingFile>, u64)> {
     if files.is_empty() || files.len() > MAX_SEND_FILES {
         return Err("文件数量不合适".into());
     }
-    let mut total = 0;
+    let mut largest = 0;
     let out = files
         .into_iter()
         .map(|(name, f)| {
@@ -143,11 +147,11 @@ pub fn open_files(files: Vec<(String, File)>) -> Res<(Vec<OutgoingFile>, u64)> {
             if !meta.is_file() {
                 return Err(format!("{name} 不是普通文件"));
             }
-            total += meta.len();
+            largest = largest.max(meta.len());
             Ok(OutgoingFile { name, source: FileSource::Open(f) })
         })
         .collect::<Res<Vec<_>>>()?;
-    Ok((out, total))
+    Ok((out, largest))
 }
 
 pub fn first_link(text: &str) -> Option<&str> {
@@ -191,10 +195,11 @@ mod tests {
         std::fs::write(root.join("子").join("b.jpg"), [2u8; 5]).unwrap();
         std::fs::write(dir.path().join("c.txt"), b"x").unwrap();
         std::fs::create_dir_all(dir.path().join("空")).unwrap();
-        let (files, total) = collect_files(&[root, dir.path().join("c.txt"), dir.path().join("空")]).unwrap();
+        let (files, total, largest) = collect_files(&[root, dir.path().join("c.txt"), dir.path().join("空")]).unwrap();
         let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["相册/a.jpg", "相册/子/b.jpg", "c.txt"]);
         assert_eq!(total, 16);
+        assert_eq!(largest, 10);
         assert!(collect_files(&[dir.path().join("空")]).is_err());
         assert!(collect_files(&[dir.path().join("不存在")]).is_err());
     }

@@ -18,6 +18,9 @@ pub struct Settings {
     pub open_shared_links: bool,
     pub send_hotkey: String,
     pub relay_confirm_mb: u32,
+    pub receive_max_lan_mb: u32,
+    pub receive_max_relay_mb: u32,
+    pub agent_files: bool,
     pub screenshots: bool,
     pub screenshot_tools: Vec<String>,
     pub screenshot_keep_days: u32,
@@ -42,6 +45,9 @@ impl Default for Settings {
             open_shared_links: true,
             send_hotkey: DEFAULT_HOTKEY.into(),
             relay_confirm_mb: 50,
+            receive_max_lan_mb: DEFAULT_RECEIVE_MAX_LAN_MB,
+            receive_max_relay_mb: DEFAULT_RECEIVE_MAX_RELAY_MB,
+            agent_files: false,
             screenshots: false,
             screenshot_tools: DEFAULT_SCREENSHOT_TOOLS.iter().map(|s| (*s).to_owned()).collect(),
             screenshot_keep_days: 0,
@@ -53,6 +59,8 @@ impl Default for Settings {
 }
 
 pub const DEFAULT_HOTKEY: &str = "Ctrl+Shift+F";
+pub const DEFAULT_RECEIVE_MAX_LAN_MB: u32 = 1024;
+pub const DEFAULT_RECEIVE_MAX_RELAY_MB: u32 = 300;
 
 pub const DEFAULT_SCREENSHOT_TOOLS: &[&str] = &[
     "SnippingTool.exe",
@@ -162,5 +170,15 @@ mod tests {
         let back = Settings::load(dir.path(), Settings::default);
         assert_eq!(back.device_name, "台式机");
         assert!(!back.mailbox);
+    }
+
+    #[test]
+    fn older_settings_get_default_receive_limits() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(FILE), r#"{"deviceName":"旧版"}"#).unwrap();
+        let s = Settings::load(dir.path(), Settings::default);
+        assert_eq!(s.device_name, "旧版");
+        assert_eq!((s.receive_max_lan_mb, s.receive_max_relay_mb), (1024, 300));
+        assert!(!s.agent_files);
     }
 }

@@ -19,6 +19,8 @@ pub struct DeviceDto {
     pub relay: bool,
     pub lan: bool,
     pub screenshots: bool,
+    pub max_file_lan: Option<u64>,
+    pub max_file_relay: Option<u64>,
 }
 
 #[derive(Serialize, Clone)]
@@ -83,6 +85,8 @@ pub fn devices(members: &[DeviceRecord], status: &NodeStatus) -> Vec<DeviceDto> 
                 relay: st.is_some_and(|s| s.relay),
                 lan: st.is_some_and(|s| s.lan),
                 screenshots: st.is_some_and(|s| s.screenshots),
+                max_file_lan: st.and_then(|s| s.max_file_lan),
+                max_file_relay: st.and_then(|s| s.max_file_relay),
             }
         })
         .collect();

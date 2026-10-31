@@ -62,12 +62,23 @@ pub struct Options {
     pub fetch_images: bool,
     pub fetch_max: u64,
     pub accept_screenshots: bool,
+    pub accept_agent: bool,
+    pub max_file_lan: Option<u64>,
+    pub max_file_relay: Option<u64>,
     pub history_days: u32,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { fetch_images: true, fetch_max: 64 * 1024 * 1024, accept_screenshots: false, history_days: 1 }
+        Self {
+            fetch_images: true,
+            fetch_max: 64 * 1024 * 1024,
+            accept_screenshots: false,
+            accept_agent: false,
+            max_file_lan: None,
+            max_file_relay: None,
+            history_days: 1,
+        }
     }
 }
 
@@ -128,6 +139,7 @@ pub enum NodeEvent {
     HistoryChanged,
     PeerUp(DeviceId),
     PeerDown(DeviceId),
+    PeerCapsChanged(DeviceId),
     LanPath { peer: DeviceId, up: bool },
     RelayConnected,
     RelayDisconnected(String),
@@ -157,6 +169,7 @@ pub enum FileSource {
 pub enum TransferKind {
     Files,
     Screenshot,
+    Agent,
 }
 
 pub type TransferId = [u8; 16];
@@ -203,6 +216,21 @@ pub struct PeerStatus {
     pub relay: bool,
     pub lan: bool,
     pub screenshots: bool,
+    pub agent: bool,
+    pub max_file_lan: Option<u64>,
+    pub max_file_relay: Option<u64>,
+}
+
+impl PeerStatus {
+    pub fn max_file(&self) -> Option<u64> {
+        if self.lan {
+            self.max_file_lan
+        } else if self.relay {
+            self.max_file_relay
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -460,6 +488,10 @@ impl Node {
 
     pub async fn send_files(&self, peer: DeviceId, files: Vec<OutgoingFile>) -> Result<TransferId> {
         self.call(|tx| Cmd::SendFiles(peer, files, TransferKind::Files, tx)).await?
+    }
+
+    pub async fn send_agent_files(&self, peer: DeviceId, files: Vec<OutgoingFile>) -> Result<TransferId> {
+        self.call(|tx| Cmd::SendFiles(peer, files, TransferKind::Agent, tx)).await?
     }
 
     pub async fn send_screenshot(&self, peer: DeviceId, name: String, png: Vec<u8>) -> Result<TransferId> {

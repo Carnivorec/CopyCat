@@ -747,6 +747,139 @@ async fn screenshot_needs_receiver_opt_in() {
     assert_eq!(std::fs::read(dst.join("截图.png")).unwrap(), shot);
 }
 
+async fn wait_peer(
+    node: &Node,
+    peer: copycat_core::DeviceId,
+    what: &str,
+    f: impl Fn(&copycat_core::PeerStatus) -> bool,
+) {
+    tokio::time::timeout(WAIT, async {
+        loop {
+            let st = node.status().await.unwrap();
+            if st.peers.iter().any(|x| x.id == peer && f(x)) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{what}"));
+}
+
+fn memory_file(name: &str, data: Vec<u8>) -> Vec<OutgoingFile> {
+    vec![OutgoingFile { name: name.into(), source: FileSource::Memory(data) }]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn agent_files_need_opt_in() {
+    let mut p = setup_pair().await;
+    let b_id = p.b.id();
+    let data = random_bytes(300_000);
+    let id = p.a.send_agent_files(b_id, memory_file("a.bin", data.clone())).await.unwrap();
+    let t = wait_transfer(&mut p.ra, "未开启时被拒绝", WAIT, |t| t.id == id && t.state.is_finished()).await;
+    assert_eq!(t.state, TransferState::Failed("接收方没有开启接收 AI 文件".into()));
+    assert_eq!(t.kind, copycat_core::TransferKind::Agent);
+
+    p.b.set_options(copycat_core::Options { accept_agent: true, ..Default::default() }).await;
+    wait_peer(&p.a, b_id, "A 应得知 B 开启了接收 AI 文件", |x| x.agent).await;
+    let id = p.a.send_agent_files(b_id, memory_file("a.bin", data.clone())).await.unwrap();
+    let dst = temp_dir("agent");
+    let req = accept_next(&p.b, &mut p.rb, &dst).await;
+    assert_eq!(req.kind, copycat_core::TransferKind::Agent);
+    wait_transfer(&mut p.rb, "B 收到文件", WAIT, |t| t.id == id && t.state == TransferState::Done).await;
+    assert_eq!(std::fs::read(dst.join("a.bin")).unwrap(), data);
+
+    let id = p.a.send_agent_files(b_id, memory_file("b.bin", data)).await.unwrap();
+    wait_transfer(&mut p.rb, "B 收到请求", WAIT, |t| t.id == id && t.state == TransferState::Asking).await;
+    p.b.set_options(copycat_core::Options::default()).await;
+    wait_peer(&p.a, b_id, "A 应得知 B 关闭了接收 AI 文件", |x| !x.agent).await;
+    let t = tokio::time::timeout(WAIT, async {
+        loop {
+            let list = p.a.transfers().await.unwrap();
+            if let Some(t) = list.into_iter().find(|t| t.id == id && t.state.is_finished()) {
+                break t;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("关闭后终止");
+    assert_eq!(t.state, TransferState::Failed("接收方没有开启接收 AI 文件".into()));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn receive_limit_applies_per_file() {
+    let mut p = setup_pair().await;
+    let (a_id, b_id) = (p.a.id(), p.b.id());
+    wait_peer(&p.a, b_id, "A 建立局域网直连", |x| x.lan).await;
+    wait_peer(&p.b, a_id, "B 建立局域网直连", |x| x.lan).await;
+    let limited = copycat_core::Options {
+        accept_screenshots: true,
+        max_file_lan: Some(1000),
+        max_file_relay: Some(10),
+        ..Default::default()
+    };
+    p.b.set_options(limited.clone()).await;
+    wait_peer(&p.a, b_id, "A 应得知 B 的上限", |x| x.max_file_lan == Some(1000) && x.max_file_relay == Some(10)).await;
+    assert_eq!(p.a.status().await.unwrap().peers[0].max_file(), Some(1000), "局域网在线时按局域网上限");
+
+    let id = p.a.send_files(b_id, memory_file("big.bin", random_bytes(1001))).await.unwrap();
+    let t = wait_transfer(&mut p.ra, "超限被拒绝", WAIT, |t| t.id == id && t.state.is_finished()).await;
+    assert_eq!(t.state, TransferState::Failed("文件超过接收方设置的局域网接收上限".into()));
+
+    let dst = temp_dir("limit");
+    let files = vec![
+        OutgoingFile { name: "1.bin".into(), source: FileSource::Memory(random_bytes(1000)) },
+        OutgoingFile { name: "2.bin".into(), source: FileSource::Memory(random_bytes(1000)) },
+    ];
+    let id = p.a.send_files(b_id, files).await.unwrap();
+    accept_next(&p.b, &mut p.rb, &dst).await;
+    wait_transfer(&mut p.rb, "每个文件都没超限", WAIT, |t| t.id == id && t.state == TransferState::Done).await;
+
+    let id = p.a.send_screenshot(b_id, "截图.png".into(), random_bytes(2000)).await.unwrap();
+    accept_next(&p.b, &mut p.rb, &dst).await;
+    wait_transfer(&mut p.rb, "截图不受上限限制", WAIT, |t| t.id == id && t.state == TransferState::Done).await;
+
+    let id = p.a.send_files(b_id, memory_file("mid.bin", random_bytes(900))).await.unwrap();
+    wait_transfer(&mut p.rb, "B 收到请求", WAIT, |t| t.id == id && t.state == TransferState::Asking).await;
+    p.b.set_options(copycat_core::Options { max_file_lan: Some(800), ..limited }).await;
+    let t = wait_transfer(&mut p.ra, "调低上限后终止", WAIT, |t| t.id == id && t.state.is_finished()).await;
+    assert_eq!(t.state, TransferState::Failed("文件超过接收方设置的局域网接收上限".into()));
+    wait_transfer(&mut p.rb, "B 也终止", WAIT, |t| t.id == id && t.state.is_finished()).await;
+
+    p.b.set_options(copycat_core::Options::default()).await;
+    wait_peer(&p.a, b_id, "A 应得知 B 关闭了上限", |x| x.max_file_lan.is_none() && x.max_file_relay.is_none()).await;
+    let id = p.a.send_files(b_id, memory_file("big.bin", random_bytes(5000))).await.unwrap();
+    accept_next(&p.b, &mut p.rb, &dst).await;
+    wait_transfer(&mut p.rb, "关闭上限后可以收", WAIT, |t| t.id == id && t.state == TransferState::Done).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn receive_limit_follows_the_path() {
+    let mut p = setup_pair().await;
+    let (a_id, b_id) = (p.a.id(), p.b.id());
+    wait_peer(&p.b, a_id, "B 建立局域网直连", |x| x.lan).await;
+    p.b.set_options(copycat_core::Options { max_file_relay: Some(10), ..Default::default() }).await;
+    let id = p.a.send_files(b_id, memory_file("x.bin", random_bytes(1000))).await.unwrap();
+    wait_transfer(&mut p.rb, "局域网上没有限制", WAIT, |t| t.id == id && t.state == TransferState::Asking).await;
+
+    p.a.shutdown().await;
+    drop(p.ra);
+    let mut c = cfg_default("台式机", Platform::Windows);
+    c.lan.enabled = false;
+    let (a, mut ra) = Node::open(store(&p.a_db), c).await.unwrap();
+    let t = wait_transfer(&mut p.rb, "改走中转后终止", Duration::from_secs(60), |t| {
+        t.id == id && t.state.is_finished()
+    })
+    .await;
+    assert_eq!(t.state, TransferState::Failed("文件超过接收方设置的中转接收上限".into()));
+
+    wait_peer(&a, b_id, "A 应得知 B 的中转上限", |x| x.relay && x.max_file() == Some(10)).await;
+    let id = a.send_files(b_id, memory_file("y.bin", random_bytes(1000))).await.unwrap();
+    let t = wait_transfer(&mut ra, "中转上超限被拒绝", WAIT, |t| t.id == id && t.state.is_finished()).await;
+    assert_eq!(t.state, TransferState::Failed("文件超过接收方设置的中转接收上限".into()));
+}
+
 async fn wait_screenshot_cap(node: &Node, peer: copycat_core::DeviceId, what: &str) {
     tokio::time::timeout(WAIT, async {
         loop {

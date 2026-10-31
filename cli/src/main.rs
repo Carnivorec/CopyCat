@@ -167,7 +167,7 @@ async fn run(store: Store, cfg: NodeConfig) -> Result<()> {
                         _ => {}
                     },
                     NodeEvent::SharedText { from, text } => println!("{} 分享了：{text}", from.short()),
-                    NodeEvent::HistoryChanged | NodeEvent::RosterChanged => {}
+                    NodeEvent::HistoryChanged | NodeEvent::RosterChanged | NodeEvent::PeerCapsChanged(_) => {}
                 }
             }
             line = stdin.next_line() => {

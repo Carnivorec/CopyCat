@@ -1,3 +1,4 @@
+pub mod agent;
 pub mod dto;
 pub mod settings;
 pub mod shots;
@@ -221,6 +222,9 @@ impl<H: Host> Service<H> {
             fetch_images: s.sync_images && self.0.host.writes_images(),
             fetch_max: MAX_IMAGE as u64,
             accept_screenshots: android && s.screenshots,
+            accept_agent: s.agent_files,
+            max_file_lan: mb_limit(s.receive_max_lan_mb),
+            max_file_relay: mb_limit(s.receive_max_relay_mb),
             history_days: s.history_days,
         }
     }
@@ -345,6 +349,8 @@ impl<H: Host> Service<H> {
             let Ok(node) = me.node().await else { return };
             let dir = if dto.kind == "screenshot" {
                 Some(me.receive_dir().join("screenshot"))
+            } else if dto.kind == "agent" {
+                Some(me.receive_dir().join("AI"))
             } else if me.settings().ask_receive_dir {
                 me.0.host.ask_receive_dir(dto).await
             } else {
@@ -438,6 +444,7 @@ impl<H: Host> Service<H> {
                 NodeEvent::HistoryChanged => host.emit(UiEvent::Changed("history")),
                 NodeEvent::PeerUp(_)
                 | NodeEvent::PeerDown(_)
+                | NodeEvent::PeerCapsChanged(_)
                 | NodeEvent::LanPath { .. }
                 | NodeEvent::RelayConnected
                 | NodeEvent::RelayDisconnected(_)
@@ -746,22 +753,32 @@ impl<H: Host> Service<H> {
     }
 
     pub fn summarize(&self, paths: &[PathBuf]) -> Res<SendSummary> {
-        let (files, total) = transfer::collect_files(paths)?;
-        Ok(SendSummary { count: files.len(), total })
+        let (files, total, largest) = transfer::collect_files(paths)?;
+        Ok(SendSummary { count: files.len(), total, largest })
     }
 
     pub async fn send_paths(&self, device: &str, paths: &[PathBuf]) -> Res<String> {
         let peer = parse_device_id(device)?;
-        let (files, _) = transfer::collect_files(paths)?;
-        let id = self.node().await?.send_files(peer, files).await.map_err(|e| e.to_string())?;
+        let (files, _, largest) = transfer::collect_files(paths)?;
+        let node = self.node().await?;
+        self.check_receive_limit(&node, peer, largest).await?;
+        let id = node.send_files(peer, files).await.map_err(|e| e.to_string())?;
         Ok(hex::encode(id))
     }
 
     pub async fn send_open_files(&self, device: &str, files: Vec<(String, std::fs::File)>) -> Res<String> {
         let peer = parse_device_id(device)?;
-        let (files, _) = transfer::open_files(files)?;
-        let id = self.node().await?.send_files(peer, files).await.map_err(|e| e.to_string())?;
+        let (files, largest) = transfer::open_files(files)?;
+        let node = self.node().await?;
+        self.check_receive_limit(&node, peer, largest).await?;
+        let id = node.send_files(peer, files).await.map_err(|e| e.to_string())?;
         Ok(hex::encode(id))
+    }
+
+    async fn check_receive_limit(&self, node: &Node, peer: DeviceId, largest: u64) -> Res<()> {
+        let status = node.status().await.map_err(|e| e.to_string())?;
+        let device = self.members().iter().find(|m| m.id == peer).map_or_else(|| peer.short(), |m| m.name.clone());
+        agent::check_limit(&status, peer, &device, largest)
     }
 
     pub async fn share_text(&self, device: &str, text: &str) -> Res<String> {
@@ -889,6 +906,10 @@ impl<H: Host> Service<H> {
             }
         }
     }
+}
+
+fn mb_limit(mb: u32) -> Option<u64> {
+    (mb > 0).then(|| u64::from(mb) * 1024 * 1024)
 }
 
 fn now_ms() -> u64 {

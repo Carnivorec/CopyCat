@@ -48,6 +48,9 @@ const ANNOUNCE_BURST_GAP: Duration = Duration::from_secs(2);
 const ANNOUNCE_BURST: u8 = 2;
 const BEACON_REPLY_GAP: Duration = Duration::from_secs(3);
 const CAP_SCREENSHOTS: &str = "screenshots";
+const CAP_AGENT: &str = "agent-files";
+const CAP_MAX_FILE_LAN: &str = "max-file-lan=";
+const CAP_MAX_FILE_RELAY: &str = "max-file-relay=";
 const PROBE_AFTER: Duration = Duration::from_secs(3);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const RESUME_RESYNC: Duration = Duration::from_secs(30);
@@ -398,6 +401,9 @@ impl Actor {
                         relay: self.relay_up(&m.id),
                         lan: self.lan_up(&m.id),
                         screenshots: self.peer_caps.get(&m.id).is_some_and(|c| c.contains(CAP_SCREENSHOTS)),
+                        agent: self.peer_caps.get(&m.id).is_some_and(|c| c.contains(CAP_AGENT)),
+                        max_file_lan: self.peer_cap_num(&m.id, CAP_MAX_FILE_LAN),
+                        max_file_relay: self.peer_cap_num(&m.id, CAP_MAX_FILE_RELAY),
                     })
                     .collect();
                 let _ = reply.send(NodeStatus {
@@ -617,28 +623,47 @@ impl Actor {
     }
 
     async fn set_options(&mut self, o: Options) {
-        let screenshots_changed = o.accept_screenshots != self.cfg.options.accept_screenshots;
+        let before = self.capabilities();
         let (n, ms) = o.retention();
         self.engine.set_retention(n, ms);
         self.cfg.options = o;
-        if screenshots_changed {
+        if self.capabilities() != before {
             for p in self.up_peers() {
                 let hello = self.hello();
                 self.send_app(p, hello).await;
             }
         }
+        self.files_recheck(None).await;
+    }
+
+    fn capabilities(&self) -> Vec<String> {
+        let o = &self.cfg.options;
+        let mut capabilities = vec!["lan".to_owned(), "clip-fetch".to_owned()];
+        if o.accept_screenshots {
+            capabilities.push(CAP_SCREENSHOTS.to_owned());
+        }
+        if o.accept_agent {
+            capabilities.push(CAP_AGENT.to_owned());
+        }
+        if let Some(max) = o.max_file_lan {
+            capabilities.push(format!("{CAP_MAX_FILE_LAN}{max}"));
+        }
+        if let Some(max) = o.max_file_relay {
+            capabilities.push(format!("{CAP_MAX_FILE_RELAY}{max}"));
+        }
+        capabilities
+    }
+
+    fn peer_cap_num(&self, peer: &DeviceId, prefix: &str) -> Option<u64> {
+        self.peer_caps.get(peer)?.iter().find_map(|c| c.strip_prefix(prefix)?.parse().ok())
     }
 
     fn hello(&self) -> AppMessage {
-        let mut capabilities = vec!["lan".to_owned(), "clip-fetch".to_owned()];
-        if self.cfg.options.accept_screenshots {
-            capabilities.push(CAP_SCREENSHOTS.to_owned());
-        }
         AppMessage::new(A::Hello(app::Hello {
             protocol_version: PROTOCOL_VERSION,
             device_name: self.cfg.device_name.clone(),
             roster_digest: self.roster.digest().to_vec(),
-            capabilities,
+            capabilities: self.capabilities(),
         }))
     }
 
@@ -1369,8 +1394,11 @@ impl Actor {
         }
         match &msg.body {
             Some(A::Hello(h)) => {
-                let caps = h.capabilities.iter().take(32).filter(|c| c.len() <= 64).cloned().collect();
-                self.peer_caps.insert(peer, caps);
+                let caps: HashSet<String> = h.capabilities.iter().take(32).filter(|c| c.len() <= 64).cloned().collect();
+                if self.peer_caps.get(&peer) != Some(&caps) {
+                    self.peer_caps.insert(peer, caps);
+                    self.emit(NodeEvent::PeerCapsChanged(peer)).await;
+                }
                 if h.roster_digest != self.roster.digest() {
                     let ops = self.roster.ops_raw();
                     self.send_app(peer, AppMessage::new(A::RosterOps(app::RosterOps { ops }))).await;

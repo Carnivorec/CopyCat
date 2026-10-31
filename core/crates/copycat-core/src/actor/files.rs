@@ -111,6 +111,7 @@ impl Progress {
 pub(super) enum Kind {
     Files,
     Screenshot,
+    Agent,
     Clip([u8; 16]),
 }
 
@@ -118,6 +119,7 @@ impl Kind {
     fn public(self) -> TransferKind {
         match self {
             Kind::Screenshot => TransferKind::Screenshot,
+            Kind::Agent => TransferKind::Agent,
             Kind::Files | Kind::Clip(_) => TransferKind::Files,
         }
     }
@@ -126,6 +128,7 @@ impl Kind {
         match k {
             TransferKind::Files => Kind::Files,
             TransferKind::Screenshot => Kind::Screenshot,
+            TransferKind::Agent => Kind::Agent,
         }
     }
 
@@ -206,6 +209,7 @@ impl Out {
         let (kind, clip_item) = match self.kind {
             Kind::Files => (app::FILE_KIND_FILES, Vec::new()),
             Kind::Screenshot => (app::FILE_KIND_SCREENSHOT, Vec::new()),
+            Kind::Agent => (app::FILE_KIND_AGENT, Vec::new()),
             Kind::Clip(item) => (app::FILE_KIND_CLIP, item.to_vec()),
         };
         AppMessage::new(A::FileOffer(app::FileOffer {
@@ -596,6 +600,18 @@ impl Actor {
     }
 
     async fn offer(&mut self, id: TransferId) {
+        if let Some(o) = self.files.outs.get(&id)
+            && o.kind == Kind::Agent
+            && !o.state.is_finished()
+            && o.state != TransferState::Preparing
+            && self.peer_up(&o.peer)
+            && !self.peer_caps.get(&o.peer).is_some_and(|c| c.contains(super::CAP_AGENT))
+            && let Some(o) = self.files.outs.get_mut(&id)
+        {
+            o.finish(TransferState::Failed("接收方没有开启接收 AI 文件".to_owned()));
+            self.emit_transfer(id, true).await;
+            return;
+        }
         let Some(o) = self.files.outs.get_mut(&id) else { return };
         if o.state.is_finished() || o.state == TransferState::Preparing {
             return;
@@ -728,6 +744,7 @@ impl Actor {
         }
         let kind = match o.kind {
             app::FILE_KIND_SCREENSHOT => Kind::Screenshot,
+            app::FILE_KIND_AGENT => Kind::Agent,
             app::FILE_KIND_CLIP => {
                 let Ok(item) = <[u8; 16]>::try_from(o.clip_item.as_slice()) else { return };
                 return self.on_clip_offer(peer, id, item, files, o.chunk_size).await;
@@ -738,10 +755,52 @@ impl Actor {
             self.reject(peer, id, "对方没有开启接收截图").await;
             return;
         }
+        let largest = files.iter().map(|f| f.size).max().unwrap_or(0);
+        if let Some(reason) = self.incoming_block(&peer, kind, largest) {
+            info!(peer = %peer.short(), reason, "拒绝文件传输请求");
+            self.reject(peer, id, reason).await;
+            return;
+        }
         info!(peer = %peer.short(), files = files.len(), "收到文件传输请求");
         self.files.ins.insert(id, new_in(peer, kind, files, None, o.chunk_size, TransferState::Asking));
         self.emit_transfer(id, true).await;
         self.prune_transfers();
+    }
+
+    fn incoming_block(&self, peer: &DeviceId, kind: Kind, largest: u64) -> Option<&'static str> {
+        let o = &self.cfg.options;
+        match kind {
+            Kind::Agent if !o.accept_agent => return Some("接收方没有开启接收 AI 文件"),
+            Kind::Files | Kind::Agent => {}
+            Kind::Screenshot | Kind::Clip(_) => return None,
+        }
+        let (max, reason) = if self.lan_up(peer) {
+            (o.max_file_lan, "文件超过接收方设置的局域网接收上限")
+        } else {
+            (o.max_file_relay, "文件超过接收方设置的中转接收上限")
+        };
+        max.filter(|m| largest > *m).map(|_| reason)
+    }
+
+    pub(super) async fn files_recheck(&mut self, only: Option<DeviceId>) {
+        let stop: Vec<(TransferId, DeviceId, &'static str)> = self
+            .files
+            .ins
+            .iter()
+            .filter(|(_, i)| !i.state.is_finished() && only.is_none_or(|p| p == i.peer) && self.peer_up(&i.peer))
+            .filter_map(|(id, i)| {
+                let largest = i.files.iter().map(|f| f.size).max().unwrap_or(0);
+                Some((*id, i.peer, self.incoming_block(&i.peer, i.kind, largest)?))
+            })
+            .collect();
+        for (id, peer, reason) in stop {
+            info!(peer = %peer.short(), reason, "终止进行中的文件接收");
+            if let Some(i) = self.files.ins.get_mut(&id) {
+                i.finish(TransferState::Failed(reason.to_owned()));
+            }
+            self.send_app(peer, cancel_msg(id, reason)).await;
+            self.emit_transfer(id, true).await;
+        }
     }
 
     pub(super) async fn reject(&mut self, peer: DeviceId, id: TransferId, reason: &'static str) {
@@ -1006,6 +1065,7 @@ impl Actor {
         for id in ins {
             self.emit_transfer(id, true).await;
         }
+        self.files_recheck(Some(peer)).await;
     }
 
     pub(super) async fn files_tick(&mut self) {
