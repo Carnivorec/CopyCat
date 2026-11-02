@@ -22,11 +22,17 @@ type PanelProps = {
 
 const names = (ds: Device[]) => ds.map((d) => d.name).join("、");
 
+const maxFile = (d: Device) => (d.lan ? d.maxFileLan : d.relay ? d.maxFileRelay : null);
+const overLimit = (d: Device, size: number) => {
+  const max = maxFile(d);
+  return max !== null && size > max;
+};
+
 export function SendPanel({ paths, setPaths, over, compact, onSent }: PanelProps) {
   const { api, ov } = useApp();
   const others = ov.devices.filter((d) => !d.me);
   const [picked, setPicked] = useState<Set<string> | null>(null);
-  const [sum, setSum] = useState<{ count: number; total: number } | null>(null);
+  const [sum, setSum] = useState<{ count: number; total: number; largest: number } | null>(null);
   const [err, setErr] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -66,6 +72,7 @@ export function SendPanel({ paths, setPaths, over, compact, onSent }: PanelProps
   const viaRelay = targets.filter((d) => !d.lan);
   const offline = targets.filter((d) => !d.lan && !d.relay);
   const needConfirm = !!(sum && viaRelay.length && ov.settings.relayConfirmMb > 0 && sum.total > limit);
+  const tooBig = sum ? targets.filter((d) => overLimit(d, sum.largest)) : [];
 
   const add = async () => {
     const more = await api.pickFiles().catch(() => []);
@@ -166,6 +173,10 @@ export function SendPanel({ paths, setPaths, over, compact, onSent }: PanelProps
         </div>
         {err ? (
           <div className="send-note err">{err}</div>
+        ) : tooBig.length ? (
+          <div className="send-note err">
+            有文件超过 {tooBig.map((d) => `${d.name} 的接收上限（${fmtSize(maxFile(d) ?? 0)}）`).join("、")}，可以在对方的设置中调整。
+          </div>
         ) : confirm ? (
           <div className="send-note warn">只能经中转服务器发送，会占用服务器流量。再点一次确认。</div>
         ) : needConfirm ? (
@@ -173,7 +184,7 @@ export function SendPanel({ paths, setPaths, over, compact, onSent }: PanelProps
         ) : plural && offline.length ? (
           <div className="send-note">{names(offline)} 不在线，上线后自动发送。</div>
         ) : null}
-        <button ref={go} className={`btn-primary send-go ${confirm ? "confirm" : ""}`} disabled={!targets.length || !sum || busy} onClick={send}>
+        <button ref={go} className={`btn-primary send-go ${confirm ? "confirm" : ""}`} disabled={!targets.length || !sum || busy || tooBig.length > 0} onClick={send}>
           <span>{label}</span>
           <ArrowRight />
         </button>
@@ -232,7 +243,7 @@ function TransferRow({ t, index }: { t: Transfer; index: number }) {
       <span className="ix">{String(index).padStart(2, "0")}</span>
       <div className="xf-name">
         <span className="tx">
-          <span className="k">{t.kind === "screenshot" ? "截图" : t.text !== null ? "分享" : t.outgoing ? "发送" : "接收"}</span>
+          <span className="k">{t.kind === "screenshot" ? "截图" : t.kind === "agent" ? "AI" : t.text !== null ? "分享" : t.outgoing ? "发送" : "接收"}</span>
           {title(t)}
         </span>
         <small className="mono">{size}</small>

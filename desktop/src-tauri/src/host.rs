@@ -102,7 +102,7 @@ impl Host for DesktopHost {
 
     fn transfer_finished(&self, t: &TransferDto) {
         let s = self.app.state::<Service>().settings();
-        if !(s.copy_received && !t.outgoing && t.state == "done" && !t.saved.is_empty()) {
+        if !(s.copy_received && !t.outgoing && t.state == "done" && !t.saved.is_empty() && t.kind != "agent") {
             notify::transfer(&self.app, t, false);
             return;
         }

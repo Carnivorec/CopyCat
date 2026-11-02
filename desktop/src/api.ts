@@ -13,6 +13,8 @@ export interface Device {
   relay: boolean;
   lan: boolean;
   screenshots: boolean;
+  maxFileLan: number | null;
+  maxFileRelay: number | null;
 }
 
 export interface Clip {
@@ -43,6 +45,9 @@ export interface Settings {
   openSharedLinks: boolean;
   sendHotkey: string;
   relayConfirmMb: number;
+  receiveMaxLanMb: number;
+  receiveMaxRelayMb: number;
+  agentFiles: boolean;
   screenshots: boolean;
   screenshotTools: string[];
   historyDays: number;
@@ -56,7 +61,7 @@ export interface Transfer {
   device: string;
   platform: Platform;
   outgoing: boolean;
-  kind: "files" | "screenshot";
+  kind: "files" | "screenshot" | "agent";
   files: { name: string; size: number }[];
   count: number;
   text: string | null;
@@ -144,7 +149,8 @@ export interface Api {
   networkChanged(): Promise<void>;
   firewall(): Promise<Firewall>;
   allowFirewall(): Promise<Firewall>;
-  summarize(paths: string[]): Promise<{ count: number; total: number }>;
+  summarize(paths: string[]): Promise<{ count: number; total: number; largest: number }>;
+  mcpConfig(): Promise<string>;
   sendPaths(device: string, paths: string[]): Promise<string>;
   cancelTransfer(id: string): Promise<void>;
   clearTransfers(): Promise<void>;
@@ -193,6 +199,7 @@ async function tauriApi(): Promise<Api> {
     firewall: () => invoke("firewall_status"),
     allowFirewall: () => invoke("firewall_allow"),
     summarize: (paths) => invoke("summarize", { paths }),
+    mcpConfig: () => invoke("mcp_config"),
     sendPaths: (device, paths) => invoke("send_paths", { device, paths }),
     cancelTransfer: (id) => invoke("cancel_transfer", { id }),
     clearTransfers: () => invoke("clear_transfers"),

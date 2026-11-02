@@ -132,6 +132,11 @@ pub async fn send_paths(svc: State<'_, Service>, device: String, paths: Vec<Stri
 }
 
 #[tauri::command]
+pub fn mcp_config() -> Res<String> {
+    crate::mcp::client_config()
+}
+
+#[tauri::command]
 pub async fn cancel_transfer(svc: State<'_, Service>, id: String) -> Res<()> {
     svc.cancel_transfer(&id).await
 }

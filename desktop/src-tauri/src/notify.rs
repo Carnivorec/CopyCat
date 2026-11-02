@@ -16,7 +16,12 @@ pub fn transfer(app: &AppHandle, t: &TransferDto, copied: bool) {
             let dir = t.dir.clone().unwrap_or_default();
             show(
                 app,
-                &format!("已收到 {}{}", what(t), if copied { "，已复制" } else { "" }),
+                &format!(
+                    "{} {}{}",
+                    if t.kind == "agent" { "AI 发来" } else { "已收到" },
+                    what(t),
+                    if copied { "，已复制" } else { "" }
+                ),
                 &format!("来自 {} · 保存在 {dir}", t.device),
                 target.map(|p| Box::new(move || reveal(&p)) as Box<dyn Fn() + Send>),
             );

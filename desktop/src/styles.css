@@ -303,6 +303,7 @@ svg.lucide { width: 1em; height: 1em; stroke-width: 1.75; flex: none; }
 .hotkey.rec { border-color: var(--red); color: var(--red); }
 .mb-input { font-family: var(--mono); font-size: 13px; display: inline-flex; gap: 6px; align-items: baseline; border-bottom: 2px solid var(--ink); }
 .mb-input input { width: 64px; border: 0; outline: 0; background: none; font-family: var(--mono); font-size: 15px; font-weight: 600; text-align: right; padding: 2px 0; }
+.limit-input { display: inline-flex; align-items: center; gap: 18px; flex: none; }
 .dir { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 360px; min-width: 0; }
 .dir .v { max-width: 360px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; }
 .dir-ops { display: flex; gap: 16px; }

@@ -8,9 +8,9 @@ function emit<E extends keyof Events>(e: E, p: Events[E]) {
 }
 
 const devices: Device[] = [
-  { id: "aaaa", short: "c4y7imnr", name: "台式机", platform: "windows", me: true, relay: false, lan: false, screenshots: false },
-  { id: "bbbb", short: "q2kd8fha", name: "示例手机", platform: "android", me: false, relay: true, lan: true, screenshots: true },
-  { id: "cccc", short: "m3n0pwla", name: "笔记本", platform: "windows", me: false, relay: true, lan: false, screenshots: false },
+  { id: "aaaa", short: "c4y7imnr", name: "台式机", platform: "windows", me: true, relay: false, lan: false, screenshots: false, maxFileLan: null, maxFileRelay: null },
+  { id: "bbbb", short: "q2kd8fha", name: "示例手机", platform: "android", me: false, relay: true, lan: true, screenshots: true, maxFileLan: 1024 * 1024 * 1024, maxFileRelay: 300 * 1024 * 1024 },
+  { id: "cccc", short: "m3n0pwla", name: "笔记本", platform: "windows", me: false, relay: true, lan: false, screenshots: false, maxFileLan: 1024 * 1024 * 1024, maxFileRelay: 300 * 1024 * 1024 },
 ];
 
 const POOL: [string, Kind, string | null][] = [
@@ -79,6 +79,9 @@ let settings: Settings = {
   openSharedLinks: true,
   sendHotkey: "Ctrl+Shift+F",
   relayConfirmMb: 50,
+  receiveMaxLanMb: 1024,
+  receiveMaxRelayMb: 300,
+  agentFiles: false,
   screenshots: true,
   screenshotTools: ["SnippingTool.exe", "ScreenClippingHost.exe", "Snipaste.exe", "PixPin.exe"],
   historyDays: 1,
@@ -311,8 +314,9 @@ export function mockApi(): Api {
     },
     summarize: async (paths) => {
       await sleep(120);
-      return { count: paths.length * 3 - 1, total: paths.length * 71.3 * MB };
+      return { count: paths.length * 3 - 1, total: paths.length * 412 * MB, largest: 412 * MB };
     },
+    mcpConfig: async () => JSON.stringify({ mcpServers: { copycat: { command: "C:\\CopyCat\\copycat-desktop.exe", args: ["--mcp"] } } }, null, 2),
     sendPaths: async (device, paths) => {
       const d = devices.find((x) => x.id === device)!;
       const t = transfer({

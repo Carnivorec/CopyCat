@@ -588,6 +588,15 @@ function MbInput({ value, onChange }: { value: number; onChange(v: number): void
   );
 }
 
+function LimitInput({ value, fallback, onChange }: { value: number; fallback: number; onChange(v: number): void }) {
+  return (
+    <span className="limit-input">
+      {value > 0 && <MbInput value={value} onChange={onChange} />}
+      <Toggle on={value > 0} onChange={(v) => onChange(v ? fallback : 0)} />
+    </span>
+  );
+}
+
 function ConfirmButton({
   label,
   confirmLabel = "确认清空？",
@@ -899,6 +908,35 @@ export function SettingsPage() {
           </SetRow>
           <SetRow title="经中转发送前确认" desc="不在同一局域网、只能经中转服务器发送时，超过这个大小先确认。设为 0 则从不确认。">
             <MbInput value={s.relayConfirmMb} onChange={(v) => save({ relayConfirmMb: v })} />
+          </SetRow>
+          <SetRow title="局域网接收上限" desc="经局域网发来时，超过这个大小的单个文件拒绝接收。关闭后不限大小。">
+            <LimitInput value={s.receiveMaxLanMb} fallback={1024} onChange={(v) => save({ receiveMaxLanMb: v })} />
+          </SetRow>
+          <SetRow title="中转接收上限" desc="只能经中转发来时，超过这个大小的单个文件拒绝接收。关闭后不限大小。">
+            <LimitInput value={s.receiveMaxRelayMb} fallback={300} onChange={(v) => save({ receiveMaxRelayMb: v })} />
+          </SetRow>
+        </div>
+
+        <div className="set-group">
+          <h4><span>AI 发送文件</span><span className="mono">{s.agentFiles ? "ON" : "OFF"}</span></h4>
+          <SetRow title="允许 AI 发送文件" desc="打开后，设备组内其他电脑上的 AI 可以经 MCP 把文件发到这台电脑，存入保存位置下的 AI 文件夹。">
+            <Toggle on={s.agentFiles} onChange={(v) => save({ agentFiles: v })} />
+          </SetRow>
+          <SetRow title="让这台电脑上的 AI 发送文件" desc="把配置填入 AI 客户端（如 Claude Code、Cursor），它就能把文件发给打开了上面这个开关的设备。">
+            <span className="dir-ops">
+              <button
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(await api.mcpConfig());
+                    toast("MCP 配置已复制");
+                  } catch (e) {
+                    toast(String(e));
+                  }
+                }}
+              >
+                复制 MCP 配置
+              </button>
+            </span>
           </SetRow>
         </div>
 

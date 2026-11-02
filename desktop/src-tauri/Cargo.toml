@@ -32,6 +32,7 @@ tracing-subscriber.workspace = true
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
+rmcp = { version = "=3.8.0", default-features = false, features = ["server", "transport-io", "macros"] }
 
 [target.'cfg(windows)'.dependencies]
 copycat-win.workspace = true
