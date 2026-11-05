@@ -45,6 +45,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -677,7 +683,7 @@ private fun TransferRow(n: Int, t: Transfer, online: Boolean, onCancel: () -> Un
             Text("%02d".format(n), style = T.mono, modifier = Modifier.width(40.dp).padding(top = 3.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (t.kind == "screenshot") "截图" else if (t.text != null) "分享" else if (t.outgoing) "发送" else "接收", style = T.monoSmall.copy(color = C.Red), modifier = Modifier.padding(end = 8.dp))
+                    Text(if (t.kind == "screenshot") "截图" else if (t.kind == "agent") "AI" else if (t.text != null) "分享" else if (t.outgoing) "发送" else "接收", style = T.monoSmall.copy(color = C.Red), modifier = Modifier.padding(end = 8.dp))
                     Text(t.title, style = T.row, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.height(4.dp))
@@ -781,6 +787,17 @@ private fun SettingsPage(model: AppModel, ov: Overview, onWipe: () -> Unit) {
         val mb = s.relayConfirmMb.takeIf { it > 0 } ?: 50
         SettingRow("经中转发送前确认", "不在同一局域网、只能经中转服务器发送时，超过 $mb MB 先确认，避免耗费服务器流量。") {
             Toggle(s.relayConfirmMb > 0, { model.saveSettings(s.copy(relayConfirmMb = if (it) mb else 0)) })
+        }
+        LimitRow("局域网接收上限", "经局域网发来时，超过这个大小的单个文件拒绝接收。关闭后不限大小。", s.receiveMaxLanMb, 1024) {
+            model.saveSettings(s.copy(receiveMaxLanMb = it))
+        }
+        LimitRow("中转接收上限", "只能经中转发来时，超过这个大小的单个文件拒绝接收。关闭后不限大小。", s.receiveMaxRelayMb, 300) {
+            model.saveSettings(s.copy(receiveMaxRelayMb = it))
+        }
+
+        Section("AI 发送文件", if (s.agentFiles) "ON" else "OFF")
+        SettingRow("允许 AI 发送文件", "打开后，电脑上的 AI 可以经 MCP 把文件发到这台手机，存入 ${Notifier.shortDir(ov.receiveDir)}/AI。") {
+            Toggle(s.agentFiles, { model.saveSettings(s.copy(agentFiles = it)) })
         }
 
         Section("电脑截图", if (s.screenshots) "ON" else "OFF")
@@ -889,6 +906,41 @@ private fun SettingRow(title: String, desc: String, below: (@Composable () -> Un
         }
         if (below != null) Box(Modifier.padding(bottom = 16.dp)) { below() }
         Rule()
+    }
+}
+
+@Composable
+private fun LimitRow(title: String, desc: String, mb: Int, fallback: Int, onChange: (Int) -> Unit) {
+    SettingRow(title, desc, below = if (mb > 0) ({ MbField(mb, onChange) }) else null) {
+        Toggle(mb > 0, { onChange(if (it) fallback else 0) })
+    }
+}
+
+@Composable
+private fun MbField(mb: Int, onChange: (Int) -> Unit) {
+    var value by remember(mb) { mutableStateOf(mb.toString()) }
+    val focus = LocalFocusManager.current
+    val commit = {
+        val n = value.toIntOrNull()?.coerceAtMost(100_000)
+        if (n != null && n != mb) onChange(n) else value = mb.toString()
+    }
+    Column(Modifier.padding(top = 12.dp).width(140.dp)) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            BasicTextField(
+                value,
+                { value = it.filter(Char::isDigit).take(6) },
+                singleLine = true,
+                textStyle = text(17.sp, 600, F.Mono),
+                cursorBrush = SolidColor(C.Red),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                modifier = Modifier.weight(1f).onFocusChanged { if (!it.isFocused) commit() },
+            )
+            Spacer(Modifier.width(8.dp))
+            Text("MB", style = T.mono)
+        }
+        Spacer(Modifier.height(6.dp))
+        Rule(2.dp)
     }
 }
 

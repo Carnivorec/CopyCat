@@ -12,8 +12,11 @@ data class Device(
     val relay: Boolean,
     val lan: Boolean,
     val screenshots: Boolean = false,
+    val maxFileLan: Long? = null,
+    val maxFileRelay: Long? = null,
 ) {
     val online get() = relay || lan
+    val maxFile get() = if (lan) maxFileLan else if (relay) maxFileRelay else null
 }
 
 data class Clip(
@@ -50,6 +53,9 @@ data class Settings(
     val screenshotKeepDays: Int = 0,
     val screenshotMaxCount: Int = 0,
     val screenshotMaxMb: Int = 0,
+    val receiveMaxLanMb: Int = 1024,
+    val receiveMaxRelayMb: Int = 300,
+    val agentFiles: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("deviceName", deviceName)
@@ -68,6 +74,9 @@ data class Settings(
         .put("historyDays", historyDays)
         .put("screenshotKeepDays", screenshotKeepDays)
         .put("screenshotMaxCount", screenshotMaxCount)
+        .put("receiveMaxLanMb", receiveMaxLanMb)
+        .put("receiveMaxRelayMb", receiveMaxRelayMb)
+        .put("agentFiles", agentFiles)
         .put("screenshotMaxMb", screenshotMaxMb)
 }
 
@@ -136,6 +145,8 @@ object Parse {
     fun device(j: JSONObject) = Device(
         j.getString("id"), j.getString("short"), j.getString("name"), j.getString("platform"), j.getBoolean("me"),
         j.getBoolean("relay"), j.getBoolean("lan"), j.optBoolean("screenshots"),
+        if (j.isNull("maxFileLan")) null else j.getLong("maxFileLan"),
+        if (j.isNull("maxFileRelay")) null else j.getLong("maxFileRelay"),
     )
 
     fun clip(j: JSONObject) = Clip(
@@ -153,6 +164,7 @@ object Parse {
         j.optJSONArray("screenshotTools")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
         j.optInt("historyDays", 1),
         j.optInt("screenshotKeepDays"), j.optInt("screenshotMaxCount"), j.optInt("screenshotMaxMb"),
+        j.optInt("receiveMaxLanMb", 1024), j.optInt("receiveMaxRelayMb", 300), j.optBoolean("agentFiles"),
     )
 
     fun transfer(j: JSONObject) = Transfer(

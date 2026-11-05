@@ -156,6 +156,17 @@ class ScreenshotTest {
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/settings-screenshots-360.png")
     }
+
+    @Config(qualifiers = "w360dp-h780dp-xxhdpi")
+    @Test fun settingsReceiveLimitsNarrow() {
+        val model = AppModel(ApplicationProvider.getApplicationContext())
+        val o = ov.copy(settings = ov.settings.copy(receiveMaxRelayMb = 0, agentFiles = true))
+        compose.setContent { RootContent(model, Phase.Ready, o, null, revoked = false, pendingInvite = null, onInviteConsumed = {}, initialPage = Page.Settings) }
+        compose.onNodeWithText("允许 AI 发送文件").performScrollTo()
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/settings-limits-360.png")
+    }
+
     @Test fun onboarding() = shot("onboarding", ov = ov.copy(initialized = false, devices = emptyList(), history = emptyList(), relay = null, me = null))
 
     private val lanOnly = ov.copy(relay = Relay("", configured = false, connected = false, enabled = true))

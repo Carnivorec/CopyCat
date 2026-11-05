@@ -15,6 +15,7 @@ import androidx.lifecycle.lifecycleScope
 import app.copycat.ui.ShareSheet
 import app.copycat.ui.ShareState
 import app.copycat.ui.names
+import app.copycat.ui.overLimit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -24,6 +25,7 @@ import org.json.JSONObject
 sealed interface Payload {
     data class Files(val items: List<Item>) : Payload {
         val total get() = items.sumOf { it.size.coerceAtLeast(0) }
+        val largest get() = items.maxOfOrNull { it.size } ?: 0L
     }
     data class Text(val text: String) : Payload
 
@@ -71,7 +73,7 @@ class ShareActivity : ComponentActivity() {
         val ready = ShareState.Pick(ov)
         state.value = ready
         val only = ov.others.singleOrNull()
-        if (only != null && only.online && !ready.needsConfirm(payload, only)) send(payload, listOf(only))
+        if (only != null && only.online && !ready.needsConfirm(payload, only) && !overLimit(payload, only)) send(payload, listOf(only))
     }
 
     private fun send(payload: Payload, targets: List<Device>) {

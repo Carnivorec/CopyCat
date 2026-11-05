@@ -18,6 +18,7 @@ object Notifier {
         val what = if (t.count == 1) t.title else "${t.count} 个文件"
         val (title, body) = when {
             t.kind == "screenshot" && !t.outgoing && t.state == "done" -> "收到电脑截图" to "来自 ${t.device} · 保存在 ${shortDir(t.dir)}"
+            t.kind == "agent" && !t.outgoing && t.state == "done" -> "AI 发来 $what" to "来自 ${t.device} · 保存在 ${shortDir(t.dir)}"
             !t.outgoing && t.state == "done" -> "已收到 $what" to "来自 ${t.device} · 保存在 ${shortDir(t.dir)}"
             t.outgoing && t.state == "done" -> (if (t.text != null) "已分享给 ${t.device}" else "已发送给 ${t.device}") to t.title
             t.state == "failed" -> "${if (t.outgoing) "发送给" else "接收自"} ${t.device} 失败" to (t.error ?: "传输中断")

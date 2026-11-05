@@ -62,6 +62,11 @@ sealed interface ShareState {
 
 fun names(ds: List<Device>): String = ds.joinToString("、") { it.name }
 
+fun overLimit(p: Payload, d: Device): Boolean {
+    val max = d.maxFile ?: return false
+    return p is Payload.Files && p.largest > max
+}
+
 fun fmtSize(n: Long): String = when {
     n < 0 -> "大小未知"
     n < 1024 -> "$n B"
@@ -186,8 +191,11 @@ private fun Picker(payload: Payload, s: ShareState.Pick, onSend: (List<Device>) 
         val confirming = s.confirming && s.selected == picked
         val relay = targets.filter { s.needsConfirm(payload, it) }
         val offline = targets.filter { !it.online }
+        val tooBig = targets.filter { overLimit(payload, it) }
+        val blocked = tooBig.isNotEmpty()
         val note = when {
             s.error != null -> s.error
+            blocked -> "有文件超过 " + tooBig.joinToString("、") { "${it.name} 的接收上限（${fmtSize(it.maxFile ?: 0)}）" } + "，可以在对方的设置中调整。"
             confirming -> "只能经中转服务器发送，会占用服务器流量。再点一次确认。"
             relay.isNotEmpty() -> if (targets.size > 1) "${names(relay)} 不在同一局域网，将经中转服务器发送。" else "不在同一局域网，将经中转服务器发送。"
             offline.isNotEmpty() -> "${names(offline)} 不在线，上线后自动发送（最多等 30 分钟）。"
@@ -195,7 +203,8 @@ private fun Picker(payload: Payload, s: ShareState.Pick, onSend: (List<Device>) 
         }
         if (note != null) {
             Spacer(Modifier.height(12.dp))
-            Text(note, style = text(13.sp, if (s.error != null || confirming) 700 else 400, color = if (s.error != null || confirming) C.Red else C.Ink, line = 19.sp))
+            val strong = s.error != null || confirming || blocked
+            Text(note, style = text(13.sp, if (strong) 700 else 400, color = if (strong) C.Red else C.Ink, line = 19.sp))
         }
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -207,8 +216,8 @@ private fun Picker(payload: Payload, s: ShareState.Pick, onSend: (List<Device>) 
                     targets.size == 1 -> "发送给 ${targets[0].name}"
                     else -> "发送给 ${targets.size} 台设备"
                 },
-                { if (targets.isNotEmpty()) onSend(targets) },
-                enabled = targets.isNotEmpty(),
+                { if (targets.isNotEmpty() && !blocked) onSend(targets) },
+                enabled = targets.isNotEmpty() && !blocked,
                 icon = Icons.ArrowRight,
                 modifier = Modifier.fillMaxWidth(),
             )
