@@ -45,7 +45,7 @@ impl From<TransferDto> for AgentTransfer {
     }
 }
 
-const NO_DEVICE: &str = "没有可用的设备：目标设备要在线，并在 CopyCat 设置中打开“允许 AI 发送文件”";
+const NO_DEVICE: &str = "没有可用的设备：目标设备要在线，并在 CopyCat 设置中打开“接受 AI 通过 MCP 发送的文件”";
 
 fn pick_device<'a>(devices: &'a [AgentDevice], wanted: Option<&str>) -> Res<&'a AgentDevice> {
     let Some(wanted) = wanted.map(str::trim).filter(|w| !w.is_empty()) else {
@@ -65,7 +65,10 @@ fn pick_device<'a>(devices: &'a [AgentDevice], wanted: Option<&str>) -> Res<&'a 
         (None, _) if devices.is_empty() => Err(NO_DEVICE.to_owned()),
         (None, _) => {
             let names: Vec<&str> = devices.iter().map(|d| d.name.as_str()).collect();
-            Err(format!("{wanted} 不可用（可能不在线或没有允许 AI 发送文件）。可用的设备：{}", names.join("、")))
+            Err(format!(
+                "{wanted} 不可用（可能不在线或没有打开“接受 AI 通过 MCP 发送的文件”）。可用的设备：{}",
+                names.join("、")
+            ))
         }
     }
 }
@@ -153,8 +156,8 @@ mod tests {
         let one = [dev("AAA", "手机")];
         assert_eq!(pick_device(&one, None).unwrap().id, "AAA");
         assert_eq!(pick_device(&one, Some(" ")).unwrap().id, "AAA");
-        assert!(pick_device(&[], None).unwrap_err().contains("允许 AI"));
-        assert!(pick_device(&[], Some("手机")).unwrap_err().contains("允许 AI"));
+        assert!(pick_device(&[], None).unwrap_err().contains("接受 AI"));
+        assert!(pick_device(&[], Some("手机")).unwrap_err().contains("接受 AI"));
 
         let two = [dev("AAA", "手机"), dev("BBB", "Laptop")];
         assert!(pick_device(&two, None).unwrap_err().contains("手机、Laptop"));

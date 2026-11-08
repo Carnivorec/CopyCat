@@ -162,7 +162,7 @@ class ScreenshotTest {
         val model = AppModel(ApplicationProvider.getApplicationContext())
         val o = ov.copy(settings = ov.settings.copy(receiveMaxRelayMb = 0, agentFiles = true))
         compose.setContent { RootContent(model, Phase.Ready, o, null, revoked = false, pendingInvite = null, onInviteConsumed = {}, initialPage = Page.Settings) }
-        compose.onNodeWithText("允许 AI 发送文件").performScrollTo()
+        compose.onNodeWithText("接受 AI 通过 MCP 发送的文件").performScrollTo()
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/settings-limits-360.png")
     }

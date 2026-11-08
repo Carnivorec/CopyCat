@@ -796,7 +796,7 @@ private fun SettingsPage(model: AppModel, ov: Overview, onWipe: () -> Unit) {
         }
 
         Section("AI 发送文件", if (s.agentFiles) "ON" else "OFF")
-        SettingRow("允许 AI 发送文件", "打开后，电脑上的 AI 可以经 MCP 把文件发到这台手机，存入 ${Notifier.shortDir(ov.receiveDir)}/AI。") {
+        SettingRow("接受 AI 通过 MCP 发送的文件", "打开后，电脑上的 AI 可以经 MCP 把文件发到这台手机，存入 ${Notifier.shortDir(ov.receiveDir)}/AI。") {
             Toggle(s.agentFiles, { model.saveSettings(s.copy(agentFiles = it)) })
         }
 

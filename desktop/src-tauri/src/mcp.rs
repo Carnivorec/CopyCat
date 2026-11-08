@@ -153,7 +153,7 @@ struct Tools;
 impl Tools {
     #[tool(
         name = "list_devices",
-        description = "列出可以接收文件的设备（手机或其他电脑）：只包含在线且在 CopyCat 中打开了“允许 AI 发送文件”的设备。max_file_bytes 是当前线路下单个文件的上限，null 表示不限。",
+        description = "列出可以接收文件的设备（手机或其他电脑）：只包含在线且在 CopyCat 中打开了“接受 AI 通过 MCP 发送的文件”的设备。max_file_bytes 是当前线路下单个文件的上限，null 表示不限。",
         annotations(read_only_hint = true)
     )]
     async fn list_devices(&self) -> CallToolResult {

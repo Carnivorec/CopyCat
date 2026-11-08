@@ -919,7 +919,7 @@ export function SettingsPage() {
 
         <div className="set-group">
           <h4><span>AI 发送文件</span><span className="mono">{s.agentFiles ? "ON" : "OFF"}</span></h4>
-          <SetRow title="允许 AI 发送文件" desc="打开后，设备组内其他电脑上的 AI 可以经 MCP 把文件发到这台电脑，存入保存位置下的 AI 文件夹。">
+          <SetRow title="接受 AI 通过 MCP 发送的文件" desc="打开后，设备组内其他电脑上的 AI 可以经 MCP 把文件发到这台电脑，存入保存位置下的 AI 文件夹。">
             <Toggle on={s.agentFiles} onChange={(v) => save({ agentFiles: v })} />
           </SetRow>
           <SetRow title="让这台电脑上的 AI 发送文件" desc="把配置填入 AI 客户端（如 Claude Code、Cursor），它就能把文件发给打开了上面这个开关的设备。">
