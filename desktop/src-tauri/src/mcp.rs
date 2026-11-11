@@ -93,9 +93,9 @@ async fn run(svc: &Service, req: Request) -> copycat_app::Res<Value> {
         Request::SendFiles { device, paths } => {
             let t = svc.agent_send(device.as_deref(), paths).await?;
             tracing::info!(id = %t.id, device = %t.device, files = t.file_count, "AI 发送文件");
-            serde_json::to_value(t).map_err(json)
+            Ok(Value::String(t.summary()))
         }
-        Request::GetTransfer { id } => serde_json::to_value(svc.agent_transfer(&id).await?).map_err(json),
+        Request::GetTransfer { id } => Ok(Value::String(svc.agent_transfer(&id).await?.summary())),
     }
 }
 
@@ -130,6 +130,7 @@ async fn call(req: &Request) -> Result<Value, String> {
 
 fn result(r: Result<Value, String>) -> CallToolResult {
     match r {
+        Ok(Value::String(s)) => CallToolResult::success(vec![ContentBlock::text(s)]),
         Ok(v) => CallToolResult::success(vec![ContentBlock::text(v.to_string())]),
         Err(e) => CallToolResult::error(vec![ContentBlock::text(e)]),
     }
@@ -162,7 +163,7 @@ impl Tools {
 
     #[tool(
         name = "send_files",
-        description = "把这台电脑上的文件或文件夹经 CopyCat 发给一台设备，保存在对方接收目录下的 AI 文件夹。最多等 20 秒：state 为 done 表示已送达；还在传输时用 get_transfer 查询进度。"
+        description = "把这台电脑上的文件或文件夹发给用户的一台设备，保存在对方接收目录下的 AI 文件夹。几秒内返回；大文件在后台继续传，完成或失败时 CopyCat 会通知用户，调用返回后任务就算完成，不要等待、轮询或 sleep。只有一台设备可用时 device 可以不填；有多台时报错会列出设备名。"
     )]
     async fn send_files(&self, Parameters(a): Parameters<SendFilesArgs>) -> CallToolResult {
         let paths = a.paths.into_iter().map(PathBuf::from).collect();
@@ -171,7 +172,7 @@ impl Tools {
 
     #[tool(
         name = "get_transfer",
-        description = "查询 send_files 发起的传输的状态与进度。state：preparing、waiting、active、done、failed、cancelled；失败时 error 为原因。",
+        description = "查询 send_files 发起的某次传输是否完成。只在用户主动问起时使用，不要用它等待传输结束。",
         annotations(read_only_hint = true)
     )]
     async fn get_transfer(&self, Parameters(a): Parameters<GetTransferArgs>) -> CallToolResult {
@@ -185,7 +186,7 @@ impl ServerHandler for Tools {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("copycat", env!("CARGO_PKG_VERSION")))
             .with_instructions(
-                "把这台电脑上的文件发到用户的手机或其他电脑。先用 list_devices 查看可用设备，再用 send_files 发送。",
+                "CopyCat：把这台电脑上的文件或文件夹发到用户的手机或其他电脑，用户说“发到手机”“传给我”时使用。直接调用 send_files；有多台设备时它会报错并列出设备名，带上 device 重试即可。send_files 返回后告诉用户已发送或已开始发送就行，不要等待或轮询。",
             )
     }
 }

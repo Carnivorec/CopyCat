@@ -8,7 +8,7 @@ use crate::dto::platform_str;
 use crate::transfer::{self, TransferDto};
 use crate::{Host, Res, Service, parse_transfer_id};
 
-const SEND_WAIT: Duration = Duration::from_secs(20);
+const SEND_WAIT: Duration = Duration::from_secs(3);
 const POLL: Duration = Duration::from_millis(200);
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
@@ -41,6 +41,39 @@ impl From<TransferDto> for AgentTransfer {
             total_bytes: t.total,
             done_bytes: t.done,
             error: t.error,
+        }
+    }
+}
+
+fn size(bytes: u64) -> String {
+    const MB: f64 = 1024.0 * 1024.0;
+    match bytes {
+        b if b < 1024 * 1024 => format!("{} KB", b.div_ceil(1024)),
+        b if b < 1024 * 1024 * 1024 => format!("{:.1} MB", b as f64 / MB),
+        b => format!("{:.2} GB", b as f64 / MB / 1024.0),
+    }
+}
+
+impl AgentTransfer {
+    pub fn summary(&self) -> String {
+        let what = format!("{} 个文件，共 {}", self.file_count, size(self.total_bytes));
+        match self.state {
+            "done" => format!("已送达「{}」：{what}。", self.device),
+            "failed" => format!("发送到「{}」失败：{}", self.device, self.error.as_deref().unwrap_or("传输中断")),
+            "cancelled" => format!("发送到「{}」已取消。", self.device),
+            state => {
+                let now = match state {
+                    "asking" => "等对方确认接收".to_owned(),
+                    "active" if self.total_bytes > 0 => {
+                        format!("已传 {}%", self.done_bytes.saturating_mul(100) / self.total_bytes)
+                    }
+                    _ => "准备中".to_owned(),
+                };
+                format!(
+                    "正在后台发送到「{}」：{what}，{now}。完成或失败时 CopyCat 会通知用户，你不需要等待或查询进度，可以直接告诉用户已开始发送。传输 ID：{}",
+                    self.device, self.id
+                )
+            }
         }
     }
 }
@@ -168,5 +201,27 @@ mod tests {
         let same = [dev("AAA", "手机"), dev("BBB", "手机")];
         assert!(pick_device(&same, Some("手机")).unwrap_err().contains("设备 ID"));
         assert_eq!(pick_device(&same, Some("BBB")).unwrap().id, "BBB");
+    }
+
+    #[test]
+    fn summaries() {
+        let mut t = AgentTransfer {
+            id: "ab12".into(),
+            device: "手机".into(),
+            state: "active",
+            file_count: 2,
+            total_bytes: 200 * 1024 * 1024,
+            done_bytes: 50 * 1024 * 1024,
+            error: None,
+        };
+        let s = t.summary();
+        assert!(s.contains("200.0 MB") && s.contains("25%") && s.contains("不需要等待") && s.contains("ab12"), "{s}");
+        t.state = "done";
+        assert_eq!(t.summary(), "已送达「手机」：2 个文件，共 200.0 MB。");
+        t.state = "failed";
+        t.error = Some("对方拒绝".into());
+        assert_eq!(t.summary(), "发送到「手机」失败：对方拒绝");
+        assert_eq!(size(1), "1 KB");
+        assert_eq!(size(3 * 1024 * 1024 * 1024), "3.00 GB");
     }
 }
