@@ -10,7 +10,8 @@ import android.media.MediaScannerConnection
 import org.json.JSONObject
 
 object Notifier {
-    private const val CHANNEL = "transfers"
+    private const val CHANNEL = "transfer_alerts"
+    private const val OLD_CHANNEL = "transfers"
     const val EXTRA_PAGE = "page"
 
     fun transfer(ctx: Context, json: String) {
@@ -37,8 +38,9 @@ object Notifier {
 
     private fun post(ctx: Context, id: String, title: String, body: String, target: Intent?) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.deleteNotificationChannel(OLD_CHANNEL)
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, "文件传输", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "文件收发完成或失败时提醒" },
+            NotificationChannel(CHANNEL, "文件传输", NotificationManager.IMPORTANCE_HIGH).apply { description = "文件收发完成或失败时提醒" },
         )
         val open = target
             ?: Intent(ctx, MainActivity::class.java).putExtra(EXTRA_PAGE, "transfer").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)

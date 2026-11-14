@@ -684,7 +684,7 @@ private fun TransferRow(n: Int, t: Transfer, online: Boolean, onCancel: () -> Un
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (t.kind == "screenshot") "截图" else if (t.kind == "agent") "AI" else if (t.text != null) "分享" else if (t.outgoing) "发送" else "接收", style = T.monoSmall.copy(color = C.Red), modifier = Modifier.padding(end = 8.dp))
-                    Text(t.title, style = T.row, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(t.title, style = T.row, maxLines = 1, overflow = if (t.count == 1 && t.text == null) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.height(4.dp))
                 val size = if (t.text != null) "${t.text.length} 字" else (if (t.count > 1) "${t.count} 个文件 · " else "") + fmtSize(t.total)
