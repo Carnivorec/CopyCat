@@ -124,7 +124,24 @@ class IpcBinder(private val uiUid: Int, private val dataDir: String) : Binder() 
 
     fun attachToApp(): Boolean = callApp(Protocol.METHOD_ATTACH, Bundle().apply { putBinder(Protocol.EXTRA_BINDER, this@IpcBinder) })
 
-    fun notifyTransfer(json: String): Boolean = callApp(Protocol.METHOD_TRANSFER, Bundle().apply { putString(Protocol.EXTRA_JSON, json) })
+    fun notifyTransfer(json: String): Boolean =
+        startNotifyService(json) || callApp(Protocol.METHOD_TRANSFER, Bundle().apply { putString(Protocol.EXTRA_JSON, json) })
+
+    private fun startNotifyService(json: String): Boolean {
+        if (json.length > 64 * 1024) return false
+        return try {
+            val p = ProcessBuilder("/system/bin/am", "start-foreground-service", "-n", "app.copycat/.NotifyService", "--es", Protocol.EXTRA_JSON, json)
+                .redirectErrorStream(true)
+                .start()
+            val out = p.inputStream.bufferedReader().readText()
+            val ok = p.waitFor() == 0 && !out.contains("Error")
+            if (!ok) Dlog.p("启动通知服务失败: ${out.trim()}")
+            ok
+        } catch (e: Exception) {
+            Dlog.p("启动通知服务失败: $e")
+            false
+        }
+    }
 
     fun notifyRemoved(paths: Array<String>): Boolean = callApp(Protocol.METHOD_REMOVED, Bundle().apply { putStringArray(Protocol.EXTRA_PATHS, paths) })
 

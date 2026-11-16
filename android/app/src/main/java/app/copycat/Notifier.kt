@@ -15,7 +15,11 @@ object Notifier {
     const val EXTRA_PAGE = "page"
 
     fun transfer(ctx: Context, json: String) {
-        val t = runCatching { Parse.transfer(JSONObject(json)) }.getOrNull() ?: return
+        build(ctx, json)?.let { (id, n) -> runCatching { ctx.getSystemService(NotificationManager::class.java).notify(id, n) } }
+    }
+
+    fun build(ctx: Context, json: String): Pair<Int, Notification>? {
+        val t = runCatching { Parse.transfer(JSONObject(json)) }.getOrNull() ?: return null
         val what = if (t.count == 1) t.title else "${t.count} 个文件"
         val (title, body) = when {
             t.kind == "screenshot" && !t.outgoing && t.state == "done" -> "收到电脑截图" to "来自 ${t.device} · 保存在 ${shortDir(t.dir)}"
@@ -23,25 +27,29 @@ object Notifier {
             !t.outgoing && t.state == "done" -> "已收到 $what" to "来自 ${t.device} · 保存在 ${shortDir(t.dir)}"
             t.outgoing && t.state == "done" -> (if (t.text != null) "已分享给 ${t.device}" else "已发送给 ${t.device}") to t.title
             t.state == "failed" -> "${if (t.outgoing) "发送给" else "接收自"} ${t.device} 失败" to (t.error ?: "传输中断")
-            else -> return
+            else -> return null
         }
         if (!t.outgoing && t.state == "done" && t.saved.isNotEmpty()) {
             MediaScannerConnection.scanFile(ctx.applicationContext, t.saved.toTypedArray(), null, null)
             val open = t.saved.singleOrNull()?.let { FilesProvider.viewIntent(it, t.savedDirs.firstOrNull() ?: false) }
-            post(ctx, t.id, title, body, open)
-        } else {
-            post(ctx, t.id, title, body, null)
+            return t.id.hashCode() to notification(ctx, t.id, title, body, open)
         }
+        return t.id.hashCode() to notification(ctx, t.id, title, body, null)
     }
 
     fun shortDir(dir: String?): String = dir?.removePrefix("/storage/emulated/0/")?.removePrefix("/sdcard/") ?: "下载目录"
 
-    private fun post(ctx: Context, id: String, title: String, body: String, target: Intent?) {
+    fun channel(ctx: Context): String {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.deleteNotificationChannel(OLD_CHANNEL)
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, "文件传输", NotificationManager.IMPORTANCE_HIGH).apply { description = "文件收发完成或失败时提醒" },
         )
+        return CHANNEL
+    }
+
+    private fun notification(ctx: Context, id: String, title: String, body: String, target: Intent?): Notification {
+        channel(ctx)
         val open = target
             ?: Intent(ctx, MainActivity::class.java).putExtra(EXTRA_PAGE, "transfer").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val pi = PendingIntent.getActivity(ctx, id.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -62,7 +70,8 @@ object Notifier {
                     .setContentText("文件传输有新消息")
                     .build(),
             )
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
-        runCatching { nm.notify(id.hashCode(), n) }
+        return n
     }
 }
