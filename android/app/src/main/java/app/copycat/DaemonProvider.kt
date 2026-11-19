@@ -15,7 +15,10 @@ class DaemonProvider : ContentProvider() {
         if (caller != 2000 && caller != 0) throw SecurityException("仅接受 CopyCat 守护进程调用")
         when (method) {
             Protocol.METHOD_ATTACH -> extras?.getBinder(Protocol.EXTRA_BINDER)?.let(DaemonClient::onAttached)
-            Protocol.METHOD_TRANSFER -> extras?.getString(Protocol.EXTRA_JSON)?.let { Notifier.transfer(context!!, it) }
+            Protocol.METHOD_TRANSFER -> extras?.getString(Protocol.EXTRA_JSON)?.let { NotifyService.onFinished(context!!, it) }
+            Protocol.METHOD_PROGRESS -> return Bundle().apply {
+                putBoolean(Protocol.EXTRA_OK, extras?.getString(Protocol.EXTRA_JSON)?.let { NotifyService.onProgress(context!!, it) } == true)
+            }
             Protocol.METHOD_REMOVED -> extras?.getStringArray(Protocol.EXTRA_PATHS)?.let { MediaScannerConnection.scanFile(context!!.applicationContext, it, null, null) }
         }
         return null

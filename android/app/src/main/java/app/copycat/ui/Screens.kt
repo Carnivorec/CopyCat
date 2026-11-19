@@ -5,6 +5,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.net.Uri
 import android.os.PersistableBundle
 import androidx.activity.compose.BackHandler
@@ -75,12 +76,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.copycat.AppModel
 import app.copycat.Clip
 import app.copycat.Device
 import app.copycat.FilesProvider
 import app.copycat.Invite
 import app.copycat.Notifier
+import app.copycat.NotifyPrefs
 import app.copycat.Overview
 import app.copycat.PairRequest
 import app.copycat.Phase
@@ -795,6 +798,8 @@ private fun SettingsPage(model: AppModel, ov: Overview, onWipe: () -> Unit) {
             model.saveSettings(s.copy(receiveMaxRelayMb = it))
         }
 
+        NotifySection()
+
         Section("AI 发送文件", if (s.agentFiles) "ON" else "OFF")
         SettingRow("接受 AI 通过 MCP 发送的文件", "打开后，电脑上的 AI 可以经 MCP 把文件发到这台手机，存入 ${Notifier.shortDir(ov.receiveDir)}/AI。") {
             Toggle(s.agentFiles, { model.saveSettings(s.copy(agentFiles = it)) })
@@ -879,6 +884,63 @@ private fun SettingsPage(model: AppModel, ov: Overview, onWipe: () -> Unit) {
             GhostButton("清除", onWipe, C.Red, icon = Icons.Trash)
         }
         Spacer(Modifier.height(40.dp))
+    }
+}
+
+@Composable
+private fun NotifySection() {
+    val ctx = LocalContext.current
+    var progress by remember { mutableStateOf(NotifyPrefs.progress(ctx)) }
+    var live by remember { mutableStateOf(NotifyPrefs.live(ctx)) }
+    var screenshots by remember { mutableStateOf(NotifyPrefs.screenshots(ctx)) }
+    var allowed by remember { mutableStateOf(Notifier.canPromote(ctx)) }
+    LifecycleResumeEffect(Unit) {
+        allowed = Notifier.canPromote(ctx)
+        onPauseOrDispose {}
+    }
+    val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA
+    val openSystem = {
+        runCatching {
+            ctx.startActivity(
+                Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
+
+    Section("通知", if (progress && live && allowed) "LIVE" else if (progress) "PROGRESS" else "BASIC")
+    SettingRow("传输进度", "收发文件时在通知栏显示进度条，传完自动变成完成提醒。") {
+        Toggle(progress, {
+            progress = it
+            NotifyPrefs.setProgress(ctx, it)
+        })
+    }
+    SettingRow(
+        "实时通知",
+        when {
+            !supported -> "需要 Android 16 及以上（本机 Android ${Build.VERSION.RELEASE}）。"
+            !progress -> "先打开“传输进度”。传输时进度会显示在状态栏胶囊和锁屏顶部。"
+            else -> "传输时进度显示在状态栏胶囊和锁屏顶部，不用下拉通知栏。"
+        },
+        below = if (supported && progress && live && !allowed) ({
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("系统设置中未允许实时通知", style = text(13.sp, 700, color = C.Red), modifier = Modifier.weight(1f).padding(end = 12.dp))
+                GhostButton("去开启", { openSystem() }, C.Red)
+            }
+        }) else null,
+    ) {
+        Toggle(supported && progress && live, {
+            live = it
+            NotifyPrefs.setLive(ctx, it)
+            if (it && !allowed) openSystem()
+        }, enabled = supported && progress)
+    }
+    SettingRow("电脑截图提醒", "电脑截图自动保存到手机时弹出通知。关闭后照常保存到相册，只在传输页留下记录。") {
+        Toggle(screenshots, {
+            screenshots = it
+            NotifyPrefs.setScreenshots(ctx, it)
+        })
     }
 }
 

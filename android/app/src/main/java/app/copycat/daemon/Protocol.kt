@@ -15,6 +15,9 @@ object Protocol {
     const val EXTRA_BINDER = "binder"
     const val METHOD_TRANSFER = "transfer"
     const val EXTRA_JSON = "json"
+    const val METHOD_PROGRESS = "progress"
+    const val EXTRA_OK = "ok"
+    const val EXTRA_PROGRESS = "progress"
     const val METHOD_REMOVED = "removed"
     const val EXTRA_PATHS = "paths"
 

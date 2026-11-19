@@ -16,8 +16,8 @@ android {
         applicationId = "app.copycat"
         minSdk = 31
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.3.2"
+        versionCode = 10
+        versionName = "0.3.5"
         ndk { abiFilters += abis }
     }
 

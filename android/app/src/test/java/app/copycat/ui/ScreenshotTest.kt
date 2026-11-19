@@ -193,6 +193,9 @@ class ScreenshotTest {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
     }
     @Test fun settingsUninstall() = scrolledShot("settings-uninstall", "清除")
+    @Test fun settingsNotify() = scrolledShot("settings-notify", "接受 AI 通过 MCP 发送的文件")
+    @Config(qualifiers = "w360dp-h780dp-xxhdpi")
+    @Test fun settingsNotifyNarrow() = scrolledShot("settings-notify-360", "接受 AI 通过 MCP 发送的文件")
     @Config(qualifiers = "w360dp-h780dp-xxhdpi")
     @Test fun settingsUninstallNarrow() = scrolledShot("settings-uninstall-360", "清除")
     @Config(qualifiers = "w360dp-h780dp-xxhdpi")

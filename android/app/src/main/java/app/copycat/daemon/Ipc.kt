@@ -7,6 +7,8 @@ import android.os.IBinder
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.Process
+import android.os.SystemClock
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
@@ -127,10 +129,43 @@ class IpcBinder(private val uiUid: Int, private val dataDir: String) : Binder() 
     fun notifyTransfer(json: String): Boolean =
         startNotifyService(json) || callApp(Protocol.METHOD_TRANSFER, Bundle().apply { putString(Protocol.EXTRA_JSON, json) })
 
-    private fun startNotifyService(json: String): Boolean {
+    private val progressAt = HashMap<String, Long>()
+
+    fun transferEvent(json: String) {
+        val ev = JSONObject(json)
+        if (ev.optString("event") != "transfer") return
+        val t = ev.getJSONObject("data")
+        val id = t.getString("id")
+        if (t.getString("state") !in RUNNING) {
+            if (progressAt.remove(id) != null) callApp(Protocol.METHOD_PROGRESS, Bundle().apply { putString(Protocol.EXTRA_JSON, t.toString()) })
+            restarted.remove(id)
+            return
+        }
+        if (t.optString("kind") == "screenshot" || !t.isNull("text")) return
+        val now = SystemClock.elapsedRealtime()
+        val last = progressAt[id]
+        if (last != null && now - last < 1000) return
+        progressAt[id] = now
+        sendProgress(id, t.toString(), first = last == null)
+    }
+
+    private val restarted = HashSet<String>()
+
+    private fun sendProgress(id: String, json: String, first: Boolean) {
+        if (!first) {
+            var alive = false
+            callApp(Protocol.METHOD_PROGRESS, Bundle().apply { putString(Protocol.EXTRA_JSON, json) }) { alive = it?.getBoolean(Protocol.EXTRA_OK) == true }
+            if (alive || !restarted.add(id)) return
+        }
+        startNotifyService(json, progress = true)
+    }
+
+    private fun startNotifyService(json: String, progress: Boolean = false): Boolean {
         if (json.length > 64 * 1024) return false
         return try {
-            val p = ProcessBuilder("/system/bin/am", "start-foreground-service", "-n", "app.copycat/.NotifyService", "--es", Protocol.EXTRA_JSON, json)
+            val cmd = mutableListOf("/system/bin/am", "start-foreground-service", "-n", "app.copycat/.NotifyService", "--es", Protocol.EXTRA_JSON, json)
+            if (progress) cmd += listOf("--ez", Protocol.EXTRA_PROGRESS, "true")
+            val p = ProcessBuilder(cmd)
                 .redirectErrorStream(true)
                 .start()
             val out = p.inputStream.bufferedReader().readText()
@@ -145,7 +180,7 @@ class IpcBinder(private val uiUid: Int, private val dataDir: String) : Binder() 
 
     fun notifyRemoved(paths: Array<String>): Boolean = callApp(Protocol.METHOD_REMOVED, Bundle().apply { putStringArray(Protocol.EXTRA_PATHS, paths) })
 
-    private fun callApp(method: String, extras: Bundle): Boolean {
+    private fun callApp(method: String, extras: Bundle, reply: ((Bundle?) -> Unit)? = null): Boolean {
         val token = Binder()
         val userId = Process.myUid() / 100000
         var am: Any? = null
@@ -171,7 +206,8 @@ class IpcBinder(private val uiUid: Int, private val dataDir: String) : Binder() 
                     else -> null
                 }
             } ?: throw NoSuchMethodException("IContentProvider.call: " + methods.joinToString { m -> m.parameterTypes.joinToString(",") { it.simpleName } })
-            call.invoke(provider, *args.toTypedArray())
+            val result = call.invoke(provider, *args.toTypedArray()) as Bundle?
+            reply?.invoke(result)
             if (method == Protocol.METHOD_ATTACH) Dlog.p("已把 binder 交给 App（${call.parameterTypes.joinToString { it.simpleName }}）")
             true
         } catch (e: Throwable) {
@@ -189,5 +225,6 @@ class IpcBinder(private val uiUid: Int, private val dataDir: String) : Binder() 
     }
 
     companion object {
+        private val RUNNING = setOf("preparing", "active")
     }
 }

@@ -46,7 +46,10 @@ object Daemon {
                     val a = JSONObject(json)
                     when (a.getString("type")) {
                         "write" -> clipboard.write(a.getString("text"), a.optString("html").takeIf { !a.isNull("html") }, a.getBoolean("mark"))
-                        "event" -> ipc.broadcast(a.getString("json"))
+                        "event" -> a.getString("json").let {
+                            ipc.broadcast(it)
+                            ipc.transferEvent(it)
+                        }
                         "attach" -> ipc.attachToApp()
                         "finished" -> ipc.notifyTransfer(a.getString("json"))
                         "removed" -> a.getJSONArray("paths").let { p -> ipc.notifyRemoved(Array(p.length()) { p.getString(it) }) }
