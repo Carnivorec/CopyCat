@@ -150,6 +150,9 @@ impl Tuning {
 
 fn transport_config(t: &Tuning) -> Result<Arc<quinn::TransportConfig>> {
     let mut tc = quinn::TransportConfig::default();
+    tc.stream_receive_window(quinn::VarInt::from_u32(8 * 1024 * 1024));
+    tc.receive_window(quinn::VarInt::from_u32(16 * 1024 * 1024));
+    tc.send_window(16 * 1024 * 1024);
     tc.keep_alive_interval(t.keep_alive);
     tc.max_idle_timeout(Some(
         quinn::IdleTimeout::try_from(t.idle_timeout).map_err(|e| TransportError::Tls(e.to_string()))?,

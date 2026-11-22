@@ -20,6 +20,8 @@ const TCP_CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 const OUTBOX: usize = 256;
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(10);
 const WRITE_STALL: Duration = Duration::from_secs(45);
+const MSG_RATE: f64 = 150.0;
+const MSG_BURST: f64 = 100.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RelayAddr {
@@ -237,6 +239,7 @@ async fn write_loop(
     ping_every: Option<Duration>,
 ) {
     let mut ping = ping_every.map(|d| tokio::time::interval_at(Instant::now() + d, d));
+    let mut pace = Pacer::new(MSG_RATE, MSG_BURST);
     loop {
         let m = tokio::select! {
             m = out_rx.recv() => match m {
@@ -246,6 +249,12 @@ async fn write_loop(
             () = tick(&mut ping) => ClientMessage::new(C::Ping(relay::Ping { nonce: 0 })),
             () = wc.closed() => break,
         };
+        if let Some(wait) = pace.take(Instant::now()) {
+            tokio::select! {
+                () = tokio::time::sleep(wait) => {}
+                () = wc.closed() => break,
+            }
+        }
         let ok = tokio::select! {
             r = tokio::time::timeout(WRITE_STALL, w.send(&m)) => match r {
                 Ok(r) => r.is_ok(),
@@ -302,6 +311,26 @@ async fn read_loop(
     debug!(%reason, "中转连接结束");
     rc.close();
     let _ = ev_tx.send(RelayEvent::Closed(reason)).await;
+}
+
+struct Pacer {
+    tokens: f64,
+    at: Instant,
+    rate: f64,
+    burst: f64,
+}
+
+impl Pacer {
+    fn new(rate: f64, burst: f64) -> Self {
+        Self { tokens: burst, at: Instant::now(), rate, burst }
+    }
+
+    fn take(&mut self, now: Instant) -> Option<Duration> {
+        self.tokens = (self.tokens + now.duration_since(self.at).as_secs_f64() * self.rate).min(self.burst);
+        self.at = now;
+        self.tokens -= 1.0;
+        (self.tokens < 0.0).then(|| Duration::from_secs_f64(-self.tokens / self.rate))
+    }
 }
 
 async fn tick(i: &mut Option<Interval>) {
@@ -367,6 +396,24 @@ mod tests {
         let (h, rx, _) = authenticate(raw, &relay, &tuning, auth).await.unwrap();
         let (sr, sw) = server.await.unwrap();
         (h, rx, sr, sw)
+    }
+
+    #[test]
+    fn pacer_holds_the_rate() {
+        let t0 = Instant::now();
+        let mut p = Pacer::new(100.0, 10.0);
+        for _ in 0..10 {
+            assert_eq!(p.take(t0), None);
+        }
+        let w = p.take(t0).unwrap();
+        assert!((w.as_secs_f64() - 0.01).abs() < 1e-6);
+        let w = p.take(t0).unwrap();
+        assert!((w.as_secs_f64() - 0.02).abs() < 1e-6);
+        let t1 = t0 + Duration::from_secs(1);
+        for _ in 0..10 {
+            assert_eq!(p.take(t1), None);
+        }
+        assert!(p.take(t1).is_some());
     }
 
     fn no_keepalive() -> Tuning {
