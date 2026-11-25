@@ -1,4 +1,4 @@
-use copycat_core::{ClipItem, DeviceId, DeviceRecord, NodeStatus, Platform};
+use copycat_core::{ClipItem, DeviceId, DeviceRecord, NodeStatus, Platform, SpeedInfo, SpeedPhase, SpeedTarget};
 use serde::Serialize;
 
 use crate::settings::Settings;
@@ -61,6 +61,52 @@ pub struct Overview {
     pub lan_port: Option<u16>,
     pub transfers: Vec<TransferDto>,
     pub receive_dir: String,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SpeedDto {
+    pub target: String,
+    pub name: String,
+    pub phase: &'static str,
+    pub error: Option<String>,
+    pub lan: bool,
+    pub latency: Option<f64>,
+    pub up: Option<u64>,
+    pub down: Option<u64>,
+    pub rate: u64,
+    pub progress: f32,
+    pub note: Option<String>,
+}
+
+pub fn speed(s: &SpeedInfo, members: &[DeviceRecord]) -> SpeedDto {
+    let (target, name) = match s.target {
+        SpeedTarget::Relay => ("relay".to_owned(), "中转服务器".to_owned()),
+        SpeedTarget::Device(id) => {
+            (id.to_string(), members.iter().find(|m| m.id == id).map_or_else(|| id.short(), |m| m.name.clone()))
+        }
+    };
+    let (phase, error) = match &s.phase {
+        SpeedPhase::Latency => ("latency", None),
+        SpeedPhase::Upload => ("upload", None),
+        SpeedPhase::Download => ("download", None),
+        SpeedPhase::Done => ("done", None),
+        SpeedPhase::Failed(e) => ("failed", Some(e.clone())),
+        SpeedPhase::Cancelled => ("cancelled", None),
+    };
+    SpeedDto {
+        target,
+        name,
+        phase,
+        error,
+        lan: s.lan,
+        latency: s.latency.map(|d| (d.as_secs_f64() * 10_000.0).round() / 10.0),
+        up: s.up,
+        down: s.down,
+        rate: s.rate,
+        progress: s.progress,
+        note: s.note.clone(),
+    }
 }
 
 pub fn platform_str(p: Platform) -> &'static str {

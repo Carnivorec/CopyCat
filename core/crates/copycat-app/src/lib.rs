@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use copycat_core::{
-    ClipItem, CoreError, DeviceId, DeviceRecord, Hlc, Node, NodeConfig, NodeEvent, Options, Platform, Rep, TransferId,
-    TransferInfo, TransferKind, TransferState,
+    ClipItem, CoreError, DeviceId, DeviceRecord, Hlc, Node, NodeConfig, NodeEvent, Options, Platform, Rep, SpeedTarget,
+    TransferId, TransferInfo, TransferKind, TransferState,
 };
 use copycat_store::Store;
 use data_encoding::{BASE32_NOPAD, BASE64};
@@ -21,7 +21,7 @@ use serde::Serialize;
 use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 
-pub use dto::{MIME_PNG, MIME_TEXT, Overview};
+pub use dto::{MIME_PNG, MIME_TEXT, Overview, SpeedDto};
 pub use settings::DEFAULT_HOTKEY;
 pub use settings::Settings;
 pub use transfer::{SendSummary, TransferDto};
@@ -76,6 +76,7 @@ pub enum UiEvent {
     JoinSas(String),
     Transfer(Box<TransferDto>),
     SharedText(SharedText),
+    Speed(SpeedDto),
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -439,6 +440,7 @@ impl<H: Host> Service<H> {
                 }
                 NodeEvent::Transfer(t) => self.on_transfer(t),
                 NodeEvent::SharedText { from, text } => self.on_shared_text(from, text).await,
+                NodeEvent::Speed(s) => host.emit(UiEvent::Speed(dto::speed(&s, &self.members()))),
                 NodeEvent::Revoked if self.0.leaving.load(Ordering::Relaxed) => {}
                 NodeEvent::Revoked => host.emit(UiEvent::Revoked),
                 NodeEvent::HistoryChanged => host.emit(UiEvent::Changed("history")),
@@ -805,6 +807,16 @@ impl<H: Host> Service<H> {
     pub async fn clear_transfers(&self) -> Res<()> {
         self.node().await?.clear_transfers().await.map_err(|e| e.to_string())?;
         self.0.host.emit(UiEvent::Changed("transfers"));
+        Ok(())
+    }
+
+    pub async fn speed_test(&self, target: &str) -> Res<()> {
+        let target = if target == "relay" { SpeedTarget::Relay } else { SpeedTarget::Device(parse_device_id(target)?) };
+        self.node().await?.speed_test(target).await.map_err(|e| e.to_string())
+    }
+
+    pub async fn cancel_speed_test(&self) -> Res<()> {
+        self.node().await?.cancel_speed_test().await;
         Ok(())
     }
 

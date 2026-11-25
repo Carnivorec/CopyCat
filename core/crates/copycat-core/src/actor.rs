@@ -23,6 +23,8 @@ use tracing::{debug, info, warn};
 
 mod fetch;
 pub(crate) mod files;
+mod flow;
+mod speed;
 
 use crate::lan::{self, LanIn};
 use crate::link::{self, Link};
@@ -33,6 +35,7 @@ use crate::{
 };
 use fetch::Fetches;
 use files::{FileIn, Files};
+use speed::Speed;
 
 const HANDSHAKE_RETRY: Duration = Duration::from_secs(10);
 const PRUNE_EVERY: Duration = Duration::from_secs(600);
@@ -51,6 +54,9 @@ const CAP_SCREENSHOTS: &str = "screenshots";
 const CAP_AGENT: &str = "agent-files";
 const CAP_MAX_FILE_LAN: &str = "max-file-lan=";
 const CAP_MAX_FILE_RELAY: &str = "max-file-relay=";
+const CAP_BATCH: &str = "batch";
+const CAP_SPEED: &str = "speedtest";
+const BATCH_MAX: usize = copycat_proto::frame::MAX_DATA_FRAME - 1024;
 const PROBE_AFTER: Duration = Duration::from_secs(3);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const RESUME_RESYNC: Duration = Duration::from_secs(30);
@@ -137,6 +143,7 @@ struct Actor {
 
     files: Files,
     fetches: Fetches,
+    speed: Speed,
 }
 
 pub(crate) fn spawn(
@@ -250,6 +257,7 @@ pub(crate) fn spawn(
         peer_caps: HashMap::new(),
         files: Files::new(file_tx),
         fetches: Fetches::default(),
+        speed: Speed::default(),
     };
     actor.start_supervisor();
     tokio::spawn(actor.run(cmd_rx, relay_rx, lan_rx, file_rx));
@@ -267,7 +275,7 @@ impl Actor {
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         let mut done_tx = None;
         loop {
-            let wake = self.files.wake;
+            let wake = self.speed.wake;
             tokio::select! {
                 c = cmds.recv() => match c {
                     Some(Cmd::Shutdown(done)) => {
@@ -287,7 +295,7 @@ impl Actor {
                 }
                 Some(l) = lan_rx.recv() => self.on_lan(l).await,
                 Some(f) = file_rx.recv() => self.on_file_io(f).await,
-                () = sleep_until(wake) => self.files_pump().await,
+                () = sleep_until(wake) => self.speed_tick().await,
                 _ = tick.tick() => self.on_tick().await,
             }
         }
@@ -480,6 +488,11 @@ impl Actor {
             }
             Cmd::SetOptions(o) => self.set_options(o).await,
             Cmd::FetchItem(id, reply) => self.fetch_item(id, reply).await,
+            Cmd::SpeedTest(target, reply) => {
+                let r = self.start_speed_test(target).await;
+                let _ = reply.send(r);
+            }
+            Cmd::CancelSpeedTest => self.cancel_speed_test().await,
             Cmd::Shutdown(_) => unreachable!("在 run 中处理"),
         }
     }
@@ -638,7 +651,8 @@ impl Actor {
 
     fn capabilities(&self) -> Vec<String> {
         let o = &self.cfg.options;
-        let mut capabilities = vec!["lan".to_owned(), "clip-fetch".to_owned()];
+        let mut capabilities =
+            vec!["lan".to_owned(), "clip-fetch".to_owned(), CAP_BATCH.to_owned(), CAP_SPEED.to_owned()];
         if o.accept_screenshots {
             capabilities.push(CAP_SCREENSHOTS.to_owned());
         }
@@ -652,6 +666,14 @@ impl Actor {
             capabilities.push(format!("{CAP_MAX_FILE_RELAY}{max}"));
         }
         capabilities
+    }
+
+    fn peer_has(&self, peer: &DeviceId, cap: &str) -> bool {
+        self.peer_caps.get(peer).is_some_and(|c| c.contains(cap))
+    }
+
+    fn peer_batch(&self, peer: &DeviceId) -> bool {
+        self.peer_has(peer, CAP_BATCH)
     }
 
     fn peer_cap_num(&self, peer: &DeviceId, prefix: &str) -> Option<u64> {
@@ -897,6 +919,9 @@ impl Actor {
     }
 
     async fn on_relay_event(&mut self, ev: RelayEvent) {
+        if self.on_speed_relay(&ev).await {
+            return;
+        }
         match ev {
             RelayEvent::Deliver { from, payload } => {
                 let Ok(frame) = PeerFrame::decode(payload.as_slice()) else { return };
@@ -934,7 +959,7 @@ impl Actor {
                 }
             }
             RelayEvent::Error { code, message, .. } => debug!(code, %message, "中转服务器返回错误"),
-            RelayEvent::Pong(_) | RelayEvent::Closed(_) => {}
+            RelayEvent::Pong(_) | RelayEvent::SpeedData { .. } | RelayEvent::Closed(_) => {}
         }
     }
 
@@ -986,6 +1011,15 @@ impl Actor {
     async fn on_peer_frame(&mut self, peer: DeviceId, f: PeerFrame) {
         let Some(rec) = self.roster.member(&peer).cloned() else { return };
         let sid = f.session_id;
+        if let Some(Kind::Batch(b)) = f.kind {
+            for record in b.records {
+                if !self.links.get(&peer).is_some_and(|l| l.is_up() && l.sid() == sid) {
+                    break;
+                }
+                Box::pin(self.on_peer_frame(peer, link::frame(sid, Kind::Data(record)))).await;
+            }
+            return;
+        }
         match f.kind {
             Some(Kind::HandshakeInit(m1)) => {
                 match link::respond(&self.identity, &self.group(), &rec, PathKind::Relay, sid, &m1) {
@@ -1041,7 +1075,7 @@ impl Actor {
                     self.maybe_initiate(peer).await;
                 }
             }
-            Some(Kind::PairInit(_) | Kind::PairResp(_)) | None => {}
+            Some(Kind::PairInit(_) | Kind::PairResp(_) | Kind::Batch(_)) | None => {}
         }
     }
 
@@ -1131,6 +1165,17 @@ impl Actor {
             self.lan_conns.remove(&conn_id);
             return;
         };
+        if let Some(Kind::Batch(b)) = f.kind {
+            for record in b.records {
+                let current =
+                    self.lan_links.get(&peer).is_some_and(|(c, l)| *c == conn_id && l.is_up() && l.sid() == sid);
+                if !current {
+                    break;
+                }
+                Box::pin(self.on_lan_frame(conn_id, link::frame(sid, Kind::Data(record)))).await;
+            }
+            return;
+        }
         match f.kind {
             Some(Kind::HandshakeResp(m2)) => {
                 let ok = matches!(self.lan_links.get(&peer), Some((c, Link::Initiating { sid: s, .. })) if *c == conn_id && *s == sid);
@@ -1387,6 +1432,9 @@ impl Actor {
         {
             return self.on_file_msg(peer, body).await;
         }
+        if let Some(body @ (A::SpeedData(_) | A::SpeedAck(_) | A::SpeedRequest(_) | A::SpeedEnd(_))) = msg.body {
+            return self.on_speed_msg(peer, body).await;
+        }
         match msg.body {
             Some(A::ClipFetch(f)) => return self.on_clip_fetch(peer, f).await,
             Some(A::ClipData(d)) => return self.on_clip_data(peer, d).await,
@@ -1454,13 +1502,13 @@ impl Actor {
     async fn send_app_via(&mut self, peer: DeviceId, lan: bool, msg: AppMessage) {
         let expect_reply = !matches!(msg.body, Some(A::Pong(_)) | Some(A::Ping(_)));
         let bytes = msg.encode_to_vec();
+        let batch = self.peer_batch(&peer);
         if lan {
             let Some((conn_id, Link::Up { session, sid })) = self.lan_links.get_mut(&peer) else { return };
             let (conn_id, sid) = (*conn_id, *sid);
             match session.seal(&bytes) {
                 Ok(records) => {
-                    let ok =
-                        records.into_iter().all(|rec| self.send_lan_frame(conn_id, link::frame(sid, Kind::Data(rec))));
+                    let ok = pack(sid, records, batch).into_iter().all(|f| self.send_lan_frame(conn_id, f));
                     if ok {
                         if expect_reply {
                             self.lan_probes.entry(peer).or_insert(Probe { since: Instant::now(), pinged: None });
@@ -1487,8 +1535,8 @@ impl Actor {
             },
             _ => return,
         };
-        for rec in records {
-            self.send_relay_frame(&peer.0, link::frame(sid, Kind::Data(rec))).await;
+        for f in pack(sid, records, batch) {
+            self.send_relay_frame(&peer.0, f).await;
         }
     }
 
@@ -1702,6 +1750,35 @@ fn parse_relay_conf(c: &app::RelayConfig) -> Option<RelayConf> {
         Some(RelayAddr { addr: c.addr.clone(), key: c.key.as_slice().try_into().ok()? })
     };
     Some(RelayConf { relay, version: c.version, author: Some(author) })
+}
+
+fn pack(sid: u64, records: Vec<Vec<u8>>, batch: bool) -> Vec<PeerFrame> {
+    if !batch || records.len() < 2 {
+        return records.into_iter().map(|r| link::frame(sid, Kind::Data(r))).collect();
+    }
+    let mut out = Vec::new();
+    let mut cur: Vec<Vec<u8>> = Vec::new();
+    let mut size = 16;
+    for r in records {
+        let add = r.len() + 4;
+        if !cur.is_empty() && size + add > BATCH_MAX {
+            out.push(batch_frame(sid, std::mem::take(&mut cur)));
+            size = 16;
+        }
+        size += add;
+        cur.push(r);
+    }
+    if !cur.is_empty() {
+        out.push(batch_frame(sid, cur));
+    }
+    out
+}
+
+fn batch_frame(sid: u64, mut records: Vec<Vec<u8>>) -> PeerFrame {
+    if records.len() == 1 {
+        return link::frame(sid, Kind::Data(records.remove(0)));
+    }
+    link::frame(sid, Kind::Batch(copycat_proto::peer::Records { records }))
 }
 
 fn random_nonce() -> u64 {

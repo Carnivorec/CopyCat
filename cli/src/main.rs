@@ -4,7 +4,9 @@ mod keyfile;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
-use copycat_core::{FileSource, Node, NodeConfig, NodeEvent, OutgoingFile, Platform, TransferState};
+use copycat_core::{
+    FileSource, Node, NodeConfig, NodeEvent, OutgoingFile, Platform, SpeedInfo, SpeedPhase, SpeedTarget, TransferState,
+};
 use copycat_store::Store;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::mpsc;
@@ -167,6 +169,7 @@ async fn run(store: Store, cfg: NodeConfig) -> Result<()> {
                         _ => {}
                     },
                     NodeEvent::SharedText { from, text } => println!("{} 分享了：{text}", from.short()),
+                    NodeEvent::Speed(s) => print_speed(&s),
                     NodeEvent::HistoryChanged | NodeEvent::RosterChanged | NodeEvent::PeerCapsChanged(_) => {}
                 }
             }
@@ -182,6 +185,33 @@ async fn run(store: Store, cfg: NodeConfig) -> Result<()> {
     Ok(())
 }
 
+fn mbps(b: Option<u64>) -> String {
+    b.map_or_else(|| "—".to_owned(), |b| format!("{:.1} MB/s", b as f64 / 1e6))
+}
+
+fn print_speed(s: &SpeedInfo) {
+    let who = match s.target {
+        SpeedTarget::Relay => "中转服务器".to_owned(),
+        SpeedTarget::Device(id) => format!("{}（{}）", id.short(), if s.lan { "局域网" } else { "经中转" }),
+    };
+    let ping = s.latency.map_or_else(|| "—".to_owned(), |d| format!("{:.1} ms", d.as_secs_f64() * 1000.0));
+    match &s.phase {
+        SpeedPhase::Done => {
+            println!("✓ 测速 {who}：延迟 {ping}，上传 {}，下载 {}", mbps(s.up), mbps(s.down));
+            if let Some(n) = &s.note {
+                println!("  {n}");
+            }
+        }
+        SpeedPhase::Failed(e) => println!("✗ 测速 {who} 失败：{e}"),
+        SpeedPhase::Cancelled => println!("测速 {who} 已取消"),
+        SpeedPhase::Upload | SpeedPhase::Download => {
+            let what = if s.phase == SpeedPhase::Upload { "上传" } else { "下载" };
+            println!("  {what} {:>5.0}%  {}", s.progress * 100.0, mbps(Some(s.rate)));
+        }
+        SpeedPhase::Latency => {}
+    }
+}
+
 async fn command(node: &Node, line: &str) -> Result<bool> {
     let mut parts = line.split_whitespace();
     match parts.next().unwrap_or("") {
@@ -189,7 +219,7 @@ async fn command(node: &Node, line: &str) -> Result<bool> {
         "help" => println!(
             "命令：\n  invite        生成配对码（2 分钟有效）\n  yes / no      同意 / 拒绝配对请求\n  \
              devices       查看设备\n  remove <ID>   移除设备（短 ID 前缀即可）\n  history       最近的同步记录\n  \
-             send <ID> <路径>  发送文件或文件夹\n  \
+             send <ID> <路径>  发送文件或文件夹\n  speed [ID]    测速（不带 ID 测到中转服务器）\n  \
              relay         查看中转服务器\n  relay <域名:端口>  生成新的中转密钥并使用该服务器\n  \
              relay addr <域名:端口>  只修改地址\n  relay off     不再使用中转服务器\n  \
              net           网络已切换，立即重连\n  quit          退出"
@@ -272,6 +302,27 @@ async fn command(node: &Node, line: &str) -> Result<bool> {
             match node.send_files(m.id, vec![OutgoingFile { name, source: FileSource::Path(path) }]).await {
                 Ok(_) => println!("正在发送给 {}……", m.name),
                 Err(e) => println!("发送失败：{e}"),
+            }
+        }
+        "speed" => {
+            let prefix = parts.next().unwrap_or("");
+            let target = if prefix.is_empty() {
+                SpeedTarget::Relay
+            } else {
+                let found: Vec<_> = node
+                    .members()
+                    .await?
+                    .into_iter()
+                    .filter(|m| m.id != node.id() && m.id.to_string().starts_with(prefix))
+                    .collect();
+                let [m] = found.as_slice() else {
+                    println!("用法：speed [设备 ID 前缀]（ID 见 devices）");
+                    return Ok(true);
+                };
+                SpeedTarget::Device(m.id)
+            };
+            if let Err(e) = node.speed_test(target).await {
+                println!("无法测速：{e}");
             }
         }
         "relay" => {

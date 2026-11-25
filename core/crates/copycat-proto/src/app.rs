@@ -2,7 +2,10 @@ use prost::alloc::{string::String, vec::Vec};
 
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AppMessage {
-    #[prost(oneof = "app_message::Body", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18")]
+    #[prost(
+        oneof = "app_message::Body",
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22"
+    )]
     pub body: ::core::option::Option<app_message::Body>,
 }
 
@@ -47,6 +50,14 @@ pub mod app_message {
         HistoryClear(HistoryClear),
         #[prost(message, tag = "18")]
         RelayConfig(RelayConfig),
+        #[prost(message, tag = "19")]
+        SpeedData(SpeedData),
+        #[prost(message, tag = "20")]
+        SpeedAck(SpeedAck),
+        #[prost(message, tag = "21")]
+        SpeedRequest(SpeedRequest),
+        #[prost(message, tag = "22")]
+        SpeedEnd(SpeedEnd),
     }
 }
 
@@ -279,6 +290,40 @@ pub struct HistoryClear {
     pub all: bool,
     #[prost(bytes = "vec", repeated, tag = "2")]
     pub items: Vec<Vec<u8>>,
+}
+
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SpeedData {
+    #[prost(bytes = "vec", tag = "1")]
+    pub test_id: Vec<u8>,
+    #[prost(uint64, tag = "2")]
+    pub seq: u64,
+    #[prost(bytes = "vec", tag = "3")]
+    pub data: Vec<u8>,
+}
+
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SpeedAck {
+    #[prost(bytes = "vec", tag = "1")]
+    pub test_id: Vec<u8>,
+    #[prost(uint64, tag = "2")]
+    pub seq: u64,
+}
+
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SpeedRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub test_id: Vec<u8>,
+    #[prost(uint32, tag = "2")]
+    pub millis: u32,
+}
+
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SpeedEnd {
+    #[prost(bytes = "vec", tag = "1")]
+    pub test_id: Vec<u8>,
+    #[prost(string, tag = "2")]
+    pub reason: String,
 }
 
 #[derive(Clone, PartialEq, ::prost::Message)]

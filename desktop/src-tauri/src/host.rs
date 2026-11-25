@@ -61,6 +61,7 @@ impl Host for DesktopHost {
             UiEvent::Revoked => app.emit("cc:revoked", ()),
             UiEvent::JoinSas(sas) => app.emit("cc:join-sas", sas),
             UiEvent::Transfer(t) => app.emit("cc:transfer", t),
+            UiEvent::Speed(s) => app.emit("cc:speed", s),
             UiEvent::SharedText(s) => {
                 notify::shared(app, &s);
                 app.emit("cc:shared", s)

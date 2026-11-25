@@ -57,6 +57,10 @@ enum Request {
         id: String,
     },
     ClearTransfers,
+    SpeedTest {
+        target: String,
+    },
+    CancelSpeedTest,
 }
 
 fn to_value<T: serde::Serialize>(r: Res<T>) -> Res<Value> {
@@ -103,6 +107,8 @@ async fn dispatch<H: Host>(svc: &Service<H>, r: Request) -> Res<Value> {
         Request::Transfers => to_value(svc.transfers().await),
         Request::CancelTransfer { id } => to_value(svc.cancel_transfer(&id).await),
         Request::ClearTransfers => to_value(svc.clear_transfers().await),
+        Request::SpeedTest { target } => to_value(svc.speed_test(&target).await),
+        Request::CancelSpeedTest => to_value(svc.cancel_speed_test().await),
         Request::DaemonInfo => Ok(json!({
             "version": env!("CARGO_PKG_VERSION"),
             "pid": std::process::id(),

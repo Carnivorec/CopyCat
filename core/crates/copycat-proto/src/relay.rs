@@ -2,7 +2,7 @@ use prost::alloc::{string::String, vec::Vec};
 
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClientMessage {
-    #[prost(oneof = "client_message::Body", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9")]
+    #[prost(oneof = "client_message::Body", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10")]
     pub body: ::core::option::Option<client_message::Body>,
 }
 
@@ -29,12 +29,14 @@ pub mod client_message {
         Ping(Ping),
         #[prost(message, tag = "9")]
         MailboxFetch(MailboxFetch),
+        #[prost(message, tag = "10")]
+        SpeedPull(SpeedPull),
     }
 }
 
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ServerMessage {
-    #[prost(oneof = "server_message::Body", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9")]
+    #[prost(oneof = "server_message::Body", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10")]
     pub body: ::core::option::Option<server_message::Body>,
 }
 
@@ -61,6 +63,8 @@ pub mod server_message {
         Error(Error),
         #[prost(message, tag = "9")]
         Pong(Ping),
+        #[prost(message, tag = "10")]
+        SpeedData(SpeedData),
     }
 }
 
@@ -218,6 +222,25 @@ pub struct Ping {
     #[prost(uint64, tag = "1")]
     pub nonce: u64,
 }
+
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SpeedPull {
+    #[prost(uint64, tag = "1")]
+    pub seq: u64,
+    #[prost(uint32, tag = "2")]
+    pub size: u32,
+}
+
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SpeedData {
+    #[prost(uint64, tag = "1")]
+    pub seq: u64,
+    #[prost(bytes = "vec", tag = "2")]
+    pub data: Vec<u8>,
+}
+
+pub const SPEED_MAX: u32 = 1024 * 1024;
+pub const SPEED_PROBE_PREFIX: &[u8; 8] = b"cc-speed";
 
 pub mod error_code {
     pub const BAD_REQUEST: u32 = 1;

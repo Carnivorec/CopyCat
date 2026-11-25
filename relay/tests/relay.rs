@@ -396,3 +396,36 @@ async fn tcp_idle_client_is_dropped_but_pinging_client_stays() {
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert!(!ha.is_closed(), "定期发 Ping 的客户端不应被断开");
 }
+
+#[tokio::test]
+async fn speed_probes() {
+    let Group { ha, mut ra, .. } = setup().await;
+    let mut to = relay::SPEED_PROBE_PREFIX.to_vec();
+    to.extend_from_slice(&7u32.to_be_bytes());
+    ha.send_to(&to, vec![0u8; relay::SPEED_MAX as usize]).await.unwrap();
+    let ev = next_event(&mut ra, |e| matches!(e, RelayEvent::Error { .. })).await;
+    assert!(matches!(ev, RelayEvent::Error { code: error_code::PEER_OFFLINE, ref context, .. } if *context == to));
+    ha.send(C::SpeedPull(relay::SpeedPull { seq: 3, size: u32::MAX })).await.unwrap();
+    let ev = next_event(&mut ra, |e| matches!(e, RelayEvent::SpeedData { .. })).await;
+    assert!(matches!(ev, RelayEvent::SpeedData { seq: 3, len } if len == relay::SPEED_MAX as usize));
+}
+
+#[tokio::test]
+async fn client_paces_bursts_below_server_limit() {
+    let Group { ha, mut ra, .. } = setup().await;
+    for n in 1..=500u64 {
+        ha.send(C::Ping(relay::Ping { nonce: n })).await.unwrap();
+    }
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match ra.recv().await.expect("事件通道已关闭") {
+                RelayEvent::Pong(500) => break,
+                RelayEvent::Error { code, .. } => panic!("服务器返回错误 {code}"),
+                RelayEvent::Closed(r) => panic!("连接被断开：{r}"),
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("等待最后一个 Pong 超时");
+}

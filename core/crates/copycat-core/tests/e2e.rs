@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use copycat_core::{
-    ClipItem, FileSource, Node, NodeConfig, NodeEvent, OutgoingFile, Platform, RelayKey, Rep, TransferInfo,
-    TransferState,
+    ClipItem, FileSource, Node, NodeConfig, NodeEvent, OutgoingFile, Platform, RelayKey, Rep, SpeedInfo, SpeedPhase,
+    SpeedTarget, TransferInfo, TransferState,
 };
 use copycat_relay::{Limits, RelayServer};
 use copycat_store::Store;
@@ -994,4 +994,81 @@ async fn lan_handshake_from_stranger_is_rejected() {
     let mut rb = p.rb;
     p.a.copy(text("仍然正常")).await.unwrap();
     wait_apply(&mut rb, "仍然正常").await;
+}
+
+async fn wait_speed(rx: &mut Receiver<NodeEvent>, what: &str) -> SpeedInfo {
+    tokio::time::timeout(Duration::from_secs(40), async {
+        loop {
+            match rx.recv().await {
+                Some(NodeEvent::Speed(s)) if s.phase.is_finished() => return s,
+                Some(_) => {}
+                None => panic!("事件通道关闭，仍在等待: {what}"),
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("等待超时: {what}"))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn speed_test_device_and_relay() {
+    let mut p = setup_pair().await;
+    let b_id = p.b.id();
+    wait_for(&mut p.ra, "A 建立局域网直连", |e| {
+        matches!(e, NodeEvent::LanPath { peer, up: true } if *peer == b_id).then_some(())
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    p.a.speed_test(SpeedTarget::Device(b_id)).await.unwrap();
+    let s = wait_speed(&mut p.ra, "设备测速完成").await;
+    assert_eq!(s.phase, SpeedPhase::Done, "{s:?}");
+    assert!(s.lan);
+    assert!(s.latency.is_some());
+    assert!(s.up.unwrap() > 1_000_000 && s.down.unwrap() > 1_000_000, "{s:?}");
+
+    p.a.speed_test(SpeedTarget::Relay).await.unwrap();
+    let s = wait_speed(&mut p.ra, "中转测速完成").await;
+    assert_eq!(s.phase, SpeedPhase::Done, "{s:?}");
+    assert!(s.latency.is_some());
+    assert!(s.up.unwrap() > 1_000_000 && s.down.unwrap() > 1_000_000, "{s:?}");
+    assert_eq!(s.note, None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn large_file_and_speed_test_over_relay_only() {
+    let p = setup_pair().await;
+    let b_id = p.b.id();
+    p.a.shutdown().await;
+    p.b.shutdown().await;
+    drop((p.ra, p.rb));
+    let relay_only = |name: &str, platform| {
+        let mut c = cfg_default(name, platform);
+        c.lan.enabled = false;
+        c
+    };
+    let (a, mut ra) = Node::open(store(&p.a_db), relay_only("台式机", Platform::Windows)).await.unwrap();
+    let (b, mut rb) = Node::open(store(&p.b_db), relay_only("手机", Platform::Android)).await.unwrap();
+    wait_for(&mut ra, "A 与 B 经中转建立会话", |e| {
+        matches!(e, NodeEvent::PeerUp(id) if *id == b_id).then_some(())
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let src = temp_dir("relay-src");
+    let dst = temp_dir("relay-dst");
+    let data = random_file(&src.join("big.bin"), 12 * 1024 * 1024 + 12345);
+    let started = std::time::Instant::now();
+    a.send_files(b_id, vec![outgoing("big.bin", src.join("big.bin"))]).await.unwrap();
+    accept_next(&b, &mut rb, &dst).await;
+    wait_transfer(&mut ra, "A 确认送达", Duration::from_secs(120), |t| t.state == TransferState::Done).await;
+    let secs = started.elapsed().as_secs_f64();
+    eprintln!("经中转发送 12 MB 用时 {secs:.1} 秒（{:.1} MB/s）", 12.0 / secs);
+    assert_eq!(std::fs::read(dst.join("big.bin")).unwrap(), data);
+
+    a.speed_test(SpeedTarget::Device(b_id)).await.unwrap();
+    let s = wait_speed(&mut ra, "经中转的设备测速完成").await;
+    assert_eq!(s.phase, SpeedPhase::Done, "{s:?}");
+    assert!(!s.lan);
+    assert!(s.up.unwrap() > 0 && s.down.unwrap() > 0, "{s:?}");
+    eprintln!("经中转测速：{s:?}");
 }

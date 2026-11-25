@@ -49,6 +49,7 @@ pub enum RelayEvent {
     Roster(Vec<Vec<u8>>),
     Error { code: u32, message: String, context: Vec<u8> },
     Pong(u64),
+    SpeedData { seq: u64, len: usize },
     Closed(String),
 }
 
@@ -298,6 +299,7 @@ async fn read_loop(
                     Some(S::RosterState(s)) => RelayEvent::Roster(s.ops),
                     Some(S::Error(e)) => RelayEvent::Error { code: e.code, message: e.message, context: e.context },
                     Some(S::Pong(p)) => RelayEvent::Pong(p.nonce),
+                    Some(S::SpeedData(d)) => RelayEvent::SpeedData { seq: d.seq, len: d.data.len() },
                     _ => continue,
                 };
                 if ev_tx.send(ev).await.is_err() {

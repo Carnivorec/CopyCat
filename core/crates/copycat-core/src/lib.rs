@@ -150,6 +150,42 @@ pub enum NodeEvent {
     Revoked,
     Transfer(TransferInfo),
     SharedText { from: DeviceId, text: String },
+    Speed(SpeedInfo),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpeedTarget {
+    Relay,
+    Device(DeviceId),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SpeedPhase {
+    Latency,
+    Upload,
+    Download,
+    Done,
+    Failed(String),
+    Cancelled,
+}
+
+impl SpeedPhase {
+    pub fn is_finished(&self) -> bool {
+        matches!(self, SpeedPhase::Done | SpeedPhase::Failed(_) | SpeedPhase::Cancelled)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpeedInfo {
+    pub target: SpeedTarget,
+    pub phase: SpeedPhase,
+    pub lan: bool,
+    pub latency: Option<std::time::Duration>,
+    pub up: Option<u64>,
+    pub down: Option<u64>,
+    pub rate: u64,
+    pub progress: f32,
+    pub note: Option<String>,
 }
 
 #[derive(Debug)]
@@ -276,6 +312,8 @@ pub(crate) enum Cmd {
     ClearTransfers(oneshot::Sender<()>),
     SetOptions(Options),
     FetchItem([u8; 16], oneshot::Sender<Result<ClipItem>>),
+    SpeedTest(SpeedTarget, oneshot::Sender<Result<()>>),
+    CancelSpeedTest,
     Shutdown(oneshot::Sender<()>),
 }
 
@@ -525,6 +563,14 @@ impl Node {
 
     pub async fn clear_transfers(&self) -> Result<()> {
         self.call(Cmd::ClearTransfers).await
+    }
+
+    pub async fn speed_test(&self, target: SpeedTarget) -> Result<()> {
+        self.call(|tx| Cmd::SpeedTest(target, tx)).await?
+    }
+
+    pub async fn cancel_speed_test(&self) {
+        let _ = self.tx.send(Cmd::CancelSpeedTest).await;
     }
 
     pub async fn shutdown(&self) {

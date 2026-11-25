@@ -12,20 +12,23 @@ use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 use super::Actor;
+use super::flow::{self, Flow, Stamp};
 use crate::{
     CoreError, FileSource, NodeEvent, OutgoingFile, Result, TransferId, TransferInfo, TransferKind, TransferState,
     now_ms,
 };
 
-const CHUNK: u32 = 256 * 1024;
+pub(super) const CHUNK: u32 = 1020 * 1024;
 const MIN_CHUNK: u32 = 16 * 1024;
 const MAX_CHUNK: u32 = 4 * 1024 * 1024;
 const MAX_CHUNKS: u64 = 1 << 22;
-const WINDOW_LAN: u64 = 8 * 1024 * 1024;
-const WINDOW_RELAY: u64 = 1024 * 1024;
-const RELAY_RATE: f64 = 6.0 * 1024.0 * 1024.0;
-const RELAY_BURST: f64 = 1024.0 * 1024.0;
-const STALL: Duration = Duration::from_secs(15);
+const WINDOW_FLOOR_LAN: u64 = 4 * 1024 * 1024;
+const WINDOW_CAP_LAN: u64 = 32 * 1024 * 1024;
+const WINDOW_CAP_LAN_SINGLE: u64 = 16 * 1024 * 1024;
+const WINDOW_FLOOR_RELAY: u64 = 2 * 1024 * 1024;
+const WINDOW_CAP_RELAY: u64 = 16 * 1024 * 1024;
+const WINDOW_CAP_RELAY_SINGLE: u64 = 8 * 1024 * 1024;
+const STALL: Duration = Duration::from_secs(30);
 const GIVE_UP: Duration = Duration::from_secs(30 * 60);
 const ASK_TTL: Duration = Duration::from_secs(10 * 60);
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
@@ -52,22 +55,12 @@ pub(crate) struct Files {
     outs: HashMap<TransferId, Out>,
     ins: HashMap<TransferId, In>,
     rejected: VecDeque<(TransferId, &'static str)>,
-    relay_tokens: f64,
-    relay_at: Instant,
-    pub(super) wake: Option<Instant>,
+    flows: HashMap<(DeviceId, bool), Flow>,
 }
 
 impl Files {
     pub(super) fn new(io: mpsc::UnboundedSender<FileIn>) -> Self {
-        Self {
-            io,
-            outs: HashMap::new(),
-            ins: HashMap::new(),
-            rejected: VecDeque::new(),
-            relay_tokens: RELAY_BURST,
-            relay_at: Instant::now(),
-            wake: None,
-        }
+        Self { io, outs: HashMap::new(), ins: HashMap::new(), rejected: VecDeque::new(), flows: HashMap::new() }
     }
 }
 
@@ -172,7 +165,7 @@ struct Out {
     state: TransferState,
     todo: VecDeque<(u32, u64)>,
     acked: Vec<Vec<bool>>,
-    inflight: HashMap<(u32, u64), u64>,
+    inflight: HashMap<(u32, u64), Flight>,
     last_offer: Instant,
     last_progress: Instant,
     cancel: Arc<AtomicBool>,
@@ -232,6 +225,11 @@ impl Out {
             f.src = None;
         }
     }
+}
+
+pub(super) struct Flight {
+    pub(super) len: u64,
+    pub(super) sent: Option<(Stamp, bool)>,
 }
 
 pub(super) struct InFile {
@@ -381,7 +379,7 @@ fn validate_offer(o: &app::FileOffer) -> std::result::Result<Vec<InFile>, &'stat
 }
 
 impl Actor {
-    fn check_target(&self, peer: DeviceId) -> Result<()> {
+    pub(super) fn check_target(&self, peer: DeviceId) -> Result<()> {
         if self.revoked {
             return Err(CoreError::InvalidState("本机已被移出设备组"));
         }
@@ -625,13 +623,33 @@ impl Actor {
         }
     }
 
-    pub(super) async fn files_pump(&mut self) {
-        self.files.wake = None;
+    pub(super) fn flow(&mut self, peer: DeviceId, lan: bool) -> &mut Flow {
+        let batch = self.peer_batch(&peer);
+        let (floor, cap) = match (lan, batch) {
+            (true, true) => (WINDOW_FLOOR_LAN, WINDOW_CAP_LAN),
+            (true, false) => (WINDOW_FLOOR_LAN, WINDOW_CAP_LAN_SINGLE),
+            (false, true) => (WINDOW_FLOOR_RELAY, WINDOW_CAP_RELAY),
+            (false, false) => (WINDOW_FLOOR_RELAY, WINDOW_CAP_RELAY_SINGLE),
+        };
         let now = Instant::now();
-        let refill = now.duration_since(self.files.relay_at).as_secs_f64() * RELAY_RATE;
-        self.files.relay_tokens = (self.files.relay_tokens + refill).min(RELAY_BURST);
-        self.files.relay_at = now;
+        let f = self.files.flows.entry((peer, lan)).or_insert_with(|| Flow::new(floor, cap, now));
+        if now.duration_since(f.used_at) > flow::IDLE_RESET {
+            *f = Flow::new(floor, cap, now);
+        }
+        f
+    }
 
+    pub(super) fn reset_flows(&mut self, peer: DeviceId) {
+        self.files.flows.retain(|(p, _), _| *p != peer);
+    }
+
+    pub(super) fn inflight_to(&self, peer: &DeviceId) -> u64 {
+        let files: u64 =
+            self.files.outs.values().filter(|o| o.peer == *peer).flat_map(|o| o.inflight.values()).map(|f| f.len).sum();
+        files + self.speed_inflight(peer)
+    }
+
+    pub(super) async fn files_pump(&mut self) {
         let mut ids: Vec<(u64, TransferId)> = self
             .files
             .outs
@@ -646,29 +664,19 @@ impl Actor {
                 continue;
             }
             let lan = self.lan_up(&peer);
-            let window = if lan { WINDOW_LAN } else { WINDOW_RELAY };
-            let mut inflight: u64 =
-                self.files.outs.values().filter(|o| o.peer == peer).flat_map(|o| o.inflight.values()).sum();
+            let window = self.flow(peer, lan).window();
+            let mut inflight = self.inflight_to(&peer);
             let f = &mut self.files;
             let o = f.outs.get_mut(&id).expect("上面已确认存在");
-            while inflight < window {
+            while inflight == 0 || inflight + u64::from(CHUNK) <= window {
                 let Some(key) = o.todo.pop_front() else { break };
                 if o.acked[key.0 as usize][key.1 as usize] || o.inflight.contains_key(&key) {
                     continue;
                 }
                 let file = &o.files[key.0 as usize];
                 let len = chunk_len(file.size, CHUNK, key.1);
-                if !lan {
-                    if f.relay_tokens < len as f64 {
-                        o.todo.push_front(key);
-                        let wait = Duration::from_secs_f64((len as f64 - f.relay_tokens) / RELAY_RATE);
-                        f.wake = Some(f.wake.map_or(now + wait, |w| w.min(now + wait)));
-                        break;
-                    }
-                    f.relay_tokens -= len as f64;
-                }
                 let Some(src) = file.src.clone() else { break };
-                o.inflight.insert(key, len);
+                o.inflight.insert(key, Flight { len, sent: None });
                 inflight += len;
                 let tx = f.io.clone();
                 tokio::task::spawn_blocking(move || {
@@ -883,15 +891,22 @@ impl Actor {
         let n = a.file_index as usize;
         let Some(f) = o.files.get(n) else { return };
         let size = f.size;
+        let mut sent = Vec::new();
         for c in a.chunk_indices {
             let Some(acked) = o.acked[n].get_mut(c as usize) else { continue };
-            o.inflight.remove(&(a.file_index, c));
+            if let Some(Flight { len, sent: Some(s) }) = o.inflight.remove(&(a.file_index, c)) {
+                sent.push((len, s));
+            }
             if !*acked {
                 *acked = true;
                 o.p.done += chunk_len(size, CHUNK, c);
             }
         }
         o.last_progress = Instant::now();
+        let now = Instant::now();
+        for (len, (stamp, lan)) in sent {
+            self.flow(peer, lan).on_ack(len, stamp, now);
+        }
         self.emit_transfer(id, false).await;
         self.files_pump().await;
     }
@@ -954,6 +969,11 @@ impl Actor {
                 let peer = o.peer;
                 match res {
                     Ok(data) => {
+                        let lan = self.lan_up(&peer);
+                        let stamp = self.flow(peer, lan).stamp(Instant::now());
+                        if let Some(f) = self.files.outs.get_mut(&id).and_then(|o| o.inflight.get_mut(&key)) {
+                            f.sent = Some((stamp, lan));
+                        }
                         let msg = AppMessage::new(A::FileChunk(app::FileChunk {
                             transfer_id: id.to_vec(),
                             file_index: key.0,
@@ -1037,6 +1057,7 @@ impl Actor {
     }
 
     pub(super) async fn files_path_changed(&mut self, peer: DeviceId) {
+        self.reset_flows(peer);
         let up = self.peer_up(&peer);
         let ids: Vec<TransferId> = self
             .files

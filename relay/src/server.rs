@@ -1,6 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -61,13 +62,24 @@ impl Default for Limits {
 }
 
 const CLIENT_QUEUE: usize = 512;
+const QUEUE_BYTES: usize = 40 * 1024 * 1024;
+const SPEED_QUEUE: usize = 16 * 1024 * 1024;
 const MAX_MSG_ID: usize = 32;
 const WRITE_STALL: Duration = Duration::from_secs(45);
 
 struct Client {
     conn_id: u64,
     tx: mpsc::Sender<ServerMessage>,
+    queued: Arc<AtomicUsize>,
     closer: Closer,
+}
+
+fn bulk(m: &ServerMessage) -> usize {
+    match &m.body {
+        Some(S::Deliver(d)) => d.payload.len(),
+        Some(S::SpeedData(d)) => d.data.len(),
+        _ => 0,
+    }
 }
 
 struct PairClient {
@@ -451,7 +463,12 @@ impl Shared {
         Ok((inviter, temp_id))
     }
 
-    fn spawn_writer(mut w: FramedWrite<BoxWrite>, mut rx: mpsc::Receiver<ServerMessage>, closer: Closer) {
+    fn spawn_writer(
+        mut w: FramedWrite<BoxWrite>,
+        mut rx: mpsc::Receiver<ServerMessage>,
+        closer: Closer,
+        queued: Arc<AtomicUsize>,
+    ) {
         tokio::spawn(async move {
             loop {
                 let m = tokio::select! {
@@ -465,6 +482,8 @@ impl Shared {
                     r = tokio::time::timeout(WRITE_STALL, w.send(&m)) => matches!(r, Ok(Ok(()))),
                     _ = closer.closed() => false,
                 };
+                let n = bulk(&m);
+                let _ = queued.try_update(Ordering::Relaxed, Ordering::Relaxed, |v| Some(v.saturating_sub(n)));
                 if !ok {
                     break;
                 }
@@ -487,11 +506,13 @@ impl Shared {
         tx: mpsc::Sender<ServerMessage>,
         rx: mpsc::Receiver<ServerMessage>,
     ) -> Result<()> {
+        let queued = Arc::new(AtomicUsize::new(0));
         let conn_id = {
             let mut st = self.lock();
             st.next_conn_id += 1;
             let conn_id = st.next_conn_id;
-            if let Some(old) = st.online.insert(me, Client { conn_id, tx: tx.clone(), closer: closer.clone() }) {
+            let client = Client { conn_id, tx: tx.clone(), queued: queued.clone(), closer: closer.clone() };
+            if let Some(old) = st.online.insert(me, client) {
                 old.closer.close();
             }
             let online: Vec<Vec<u8>> = st.online.keys().filter(|k| **k != me).map(|k| k.0.to_vec()).collect();
@@ -504,7 +525,7 @@ impl Shared {
             conn_id
         };
         info!(device = %me.short(), "设备上线");
-        Self::spawn_writer(w, rx, closer.clone());
+        Self::spawn_writer(w, rx, closer.clone(), queued.clone());
 
         let mut bucket = Bucket::new(self.limits.msg_rate, self.limits.msg_burst);
         let idle = self.idle_limit(&closer);
@@ -524,8 +545,18 @@ impl Shared {
                 close_soon(closer.clone());
                 break Err(anyhow::anyhow!("速率超限"));
             }
-            if let Some(body) = m.body {
-                self.on_device_message(me, &tx, body);
+            match m.body {
+                Some(C::SpeedPull(p)) => {
+                    let n = p.size.min(relay::SPEED_MAX) as usize;
+                    if queued.load(Ordering::Relaxed) + n <= SPEED_QUEUE {
+                        let data = vec![0u8; n];
+                        if tx.try_send(msg(S::SpeedData(relay::SpeedData { seq: p.seq, data }))).is_ok() {
+                            queued.fetch_add(n, Ordering::Relaxed);
+                        }
+                    }
+                }
+                Some(body) => self.on_device_message(me, &tx, body),
+                None => {}
             }
         };
 
@@ -564,9 +595,12 @@ impl Shared {
     }
 
     fn deliver(c: &Client, m: ServerMessage) {
-        if c.tx.try_send(m).is_err() {
+        let n = bulk(&m);
+        if c.queued.load(Ordering::Relaxed) + n > QUEUE_BYTES || c.tx.try_send(m).is_err() {
             c.closer.close();
+            return;
         }
+        c.queued.fetch_add(n, Ordering::Relaxed);
     }
 
     fn on_device_message(&self, me: DeviceId, tx: &mpsc::Sender<ServerMessage>, body: C) {
@@ -640,6 +674,7 @@ impl Shared {
             C::Auth(_) | C::PairJoin(_) => {
                 let _ = tx.try_send(err(error_code::BAD_REQUEST, "已认证", &[]));
             }
+            C::SpeedPull(_) => unreachable!("在 serve_device 中处理"),
         }
     }
 
@@ -699,7 +734,7 @@ impl Shared {
         tx: mpsc::Sender<ServerMessage>,
         rx: mpsc::Receiver<ServerMessage>,
     ) -> Result<()> {
-        Self::spawn_writer(w, rx, closer.clone());
+        Self::spawn_writer(w, rx, closer.clone(), Arc::new(AtomicUsize::new(0)));
         let mut bucket = Bucket::new(20.0, 40.0);
         let deadline = tokio::time::sleep(self.limits.pair_session_ttl);
         tokio::pin!(deadline);
