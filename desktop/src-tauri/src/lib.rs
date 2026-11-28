@@ -110,6 +110,8 @@ pub fn run() {
             commands::summarize,
             commands::send_paths,
             commands::cancel_transfer,
+            commands::speed_test,
+            commands::cancel_speed_test,
             commands::clear_transfers,
             commands::reveal_transfer,
             commands::open_receive_dir,

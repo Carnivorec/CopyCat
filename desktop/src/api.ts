@@ -101,6 +101,22 @@ export interface Firewall {
   public: boolean;
 }
 
+export type SpeedPhase = "latency" | "upload" | "download" | "done" | "failed" | "cancelled";
+
+export interface Speed {
+  target: string;
+  name: string;
+  phase: SpeedPhase;
+  error: string | null;
+  lan: boolean;
+  latency: number | null;
+  up: number | null;
+  down: number | null;
+  rate: number;
+  progress: number;
+  note: string | null;
+}
+
 export interface PairRequest {
   name: string;
   platform: Platform;
@@ -123,6 +139,7 @@ export type Events = {
   "cc:join-sas": string;
   "cc:transfer": Transfer;
   "cc:shared": SharedText;
+  "cc:speed": Speed;
   "cc:send-open": null;
   "cc:send-paths": null;
 };
@@ -153,6 +170,8 @@ export interface Api {
   mcpConfig(): Promise<string>;
   sendPaths(device: string, paths: string[]): Promise<string>;
   cancelTransfer(id: string): Promise<void>;
+  speedTest(target: string): Promise<void>;
+  cancelSpeedTest(): Promise<void>;
   clearTransfers(): Promise<void>;
   revealTransfer(id: string): Promise<void>;
   openReceiveDir(): Promise<void>;
@@ -202,6 +221,8 @@ async function tauriApi(): Promise<Api> {
     mcpConfig: () => invoke("mcp_config"),
     sendPaths: (device, paths) => invoke("send_paths", { device, paths }),
     cancelTransfer: (id) => invoke("cancel_transfer", { id }),
+    speedTest: (target) => invoke("speed_test", { target }),
+    cancelSpeedTest: () => invoke("cancel_speed_test"),
     clearTransfers: () => invoke("clear_transfers"),
     revealTransfer: (id) => invoke("reveal_transfer", { id }),
     openReceiveDir: () => invoke("open_receive_dir"),

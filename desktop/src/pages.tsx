@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Copy, FolderOpen, Keyboard, Laptop, LogOut, Monitor, Plus, Search, Smartphone, Trash2, X } from "lucide-react";
+import { Copy, FolderOpen, Gauge, Keyboard, Laptop, LogOut, Monitor, Plus, Search, Smartphone, Square, Trash2, X } from "lucide-react";
 import { useApp } from "./App";
-import type { Clip, Device, Firewall, RelaySetup, Settings } from "./api";
+import type { Clip, Device, Firewall, RelaySetup, Settings, Speed } from "./api";
 import { fmtSize, fmtTime, isCJK, KIND_LABEL, otpDigits } from "./format";
 import { useFlip, useNudge, useSwipe } from "./motion";
 import { mo, P } from "./spring";
@@ -213,6 +213,7 @@ export function DevicesPage() {
             <DeviceRow key={d.id} d={d} index={i + 1} />
           ))}
         </div>
+        <SpeedPanel />
         <InvitePanel />
       </div>
     </div>
@@ -341,6 +342,118 @@ function DeviceRow({ d, index }: { d: Device; index: number }) {
           {confirm ? "确认移除？" : "移除"}
         </button>
       )}
+    </div>
+  );
+}
+
+type SpeedRowData = { target: string; name: string; sub: string; path: "lan" | "relay" | "off"; ready: boolean; why: string };
+
+const speedDone = (s?: Speed) => !s || ["done", "failed", "cancelled"].includes(s.phase);
+
+function mbs(b: number): string {
+  const v = b / 1024 / 1024;
+  return v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2);
+}
+
+function SpeedCell({ value, live, unit, mbps }: { value: number | null; live: boolean; unit: "ms" | "MB/s"; mbps?: boolean }) {
+  if (value == null) return <div className={`sp-v none ${live ? "live" : ""}`}>—</div>;
+  const text = unit === "ms" ? (value >= 100 ? value.toFixed(0) : value.toFixed(1)) : mbs(value);
+  return (
+    <div className={`sp-v ${live ? "live" : ""}`}>
+      <b>{text}</b>
+      <i>{unit}</i>
+      {mbps && <small>≈ {Math.round((value * 8) / 1e6)} Mbps</small>}
+    </div>
+  );
+}
+
+function SpeedPanel() {
+  const { api, ov, speeds, toast } = useApp();
+  const relay = ov.relay;
+  const rows: SpeedRowData[] = [
+    ...(relay?.configured
+      ? [{ target: "relay", name: "中转服务器", sub: relay.addr, path: relay.connected ? "relay" : "off", ready: relay.connected, why: relay.enabled ? "未连接" : "已关闭" } as SpeedRowData]
+      : []),
+    ...ov.devices
+      .filter((d) => !d.me)
+      .map(
+        (d): SpeedRowData => ({
+          target: d.id,
+          name: d.name,
+          sub: d.lan ? "局域网直连" : d.relay ? "经中转" : "离线",
+          path: d.lan ? "lan" : d.relay ? "relay" : "off",
+          ready: d.lan || d.relay,
+          why: "离线",
+        }),
+      ),
+  ];
+  if (!rows.length) return null;
+  const busy = rows.some((r) => !speedDone(speeds[r.target]));
+  const start = async (target: string) => {
+    try {
+      await api.speedTest(target);
+    } catch (e) {
+      toast(String(e));
+    }
+  };
+  return (
+    <section className="speed">
+      <h4>
+        <span>测速</span>
+        <span className="mono">延迟 · 上传 · 下载</span>
+      </h4>
+      <p className="speed-sub">测出当前线路上文件传输能达到的速度。设备之间走与文件传输相同的加密通道和流量控制；到中转服务器测的是本机与服务器之间的上下行。每项约 13 秒，期间会占满带宽。</p>
+      <div className="sp-head">
+        <span />
+        <span>对象</span>
+        <span>延迟</span>
+        <span>上传</span>
+        <span>下载</span>
+        <span />
+      </div>
+      {rows.map((r, i) => (
+        <SpeedRow key={r.target} r={r} index={i + 1} s={speeds[r.target]} busy={busy} onStart={() => start(r.target)} onStop={() => api.cancelSpeedTest()} />
+      ))}
+    </section>
+  );
+}
+
+function SpeedRow({ r, index, s, busy, onStart, onStop }: { r: SpeedRowData; index: number; s?: Speed; busy: boolean; onStart(): void; onStop(): void }) {
+  const running = !speedDone(s);
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (bar.current) bar.current.style.transform = `scaleX(${running && s ? Math.max(0.02, s.progress) : 0})`;
+  }, [running, s]);
+  const up = s?.phase === "upload" ? s.rate : (s?.up ?? null);
+  const down = s?.phase === "download" ? s.rate : (s?.down ?? null);
+  const via = s && running && r.target !== "relay" ? (s.lan ? "局域网直连" : "经中转") : r.sub;
+  const msg = s?.phase === "failed" ? s.error : s?.phase === "cancelled" ? "已取消" : s?.note;
+  return (
+    <div className={`sp-row ${running ? "on" : ""}`}>
+      <span className="ix">{String(index).padStart(2, "0")}</span>
+      <div className="nm">
+        {r.name}
+        <small className={`path ${r.path}`}>
+          <span className="sq" />
+          {via}
+        </small>
+      </div>
+      <SpeedCell value={s?.latency ?? null} live={s?.phase === "latency"} unit="ms" />
+      <SpeedCell value={up} live={s?.phase === "upload"} unit="MB/s" mbps />
+      <SpeedCell value={down} live={s?.phase === "download"} unit="MB/s" mbps />
+      {running ? (
+        <button className="op stop" onClick={onStop}>
+          <Square />
+          停止
+        </button>
+      ) : (
+        <button className="op" disabled={!r.ready || busy} onClick={onStart}>
+          <Gauge />
+          {r.ready ? (s ? "重测" : "测速") : r.why}
+        </button>
+      )}
+      {msg && <em className={`sp-msg ${s?.phase === "failed" ? "err" : ""}`}>{msg}</em>}
+      <div className="bar" ref={bar} />
     </div>
   );
 }

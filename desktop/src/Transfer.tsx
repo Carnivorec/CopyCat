@@ -366,6 +366,7 @@ export function SendApp() {
     pending: paths,
     setPending: setPaths,
     over,
+    speeds: {},
   };
   return (
     <AppCtx.Provider value={ctx}>

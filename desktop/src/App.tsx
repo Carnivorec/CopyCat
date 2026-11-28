@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, Minus, Square, X } from "lucide-react";
-import { api as apiPromise, type Api, type Overview, type PairRequest } from "./api";
+import { api as apiPromise, type Api, type Overview, type PairRequest, type Speed } from "./api";
 import { mo, P } from "./spring";
 import { Odometer, useNudge } from "./motion";
 import { ClipboardPage, DevicesPage, SettingsPage } from "./pages";
@@ -23,6 +23,7 @@ type Ctx = {
   pending: string[];
   setPending(p: string[]): void;
   over: boolean;
+  speeds: Record<string, Speed>;
 };
 export const AppCtx = createContext<Ctx>(null as never);
 export const useApp = () => useContext(AppCtx);
@@ -35,6 +36,7 @@ export function App() {
   const [revoked, setRevoked] = useState(false);
   const [pending, setPending] = useState<string[]>([]);
   const [over, setOver] = useState(false);
+  const [speeds, setSpeeds] = useState<Record<string, Speed>>({});
   const toastRef = useRef<(m: string) => void>(() => {});
   const timer = useRef(0);
 
@@ -68,6 +70,7 @@ export function App() {
           return { ...o, transfers };
         }),
       ),
+      api.on("cc:speed", (s) => setSpeeds((m) => ({ ...m, [s.target]: s }))),
       api.on("cc:shared", (s) => toastRef.current(s.opened ? `已打开 ${s.device} 分享的链接` : `${s.device} 分享的文字已复制`)),
       api.onDrop((e) => {
         setOver(e.over);
@@ -88,7 +91,7 @@ export function App() {
   }, [api, refresh]);
 
   if (!api || !ov) return <div className="app" />;
-  const ctx: Ctx = { api, ov, refresh, toast: (m) => toastRef.current(m), pending, setPending, over };
+  const ctx: Ctx = { api, ov, refresh, toast: (m) => toastRef.current(m), pending, setPending, over, speeds };
 
   return (
     <AppCtx.Provider value={ctx}>

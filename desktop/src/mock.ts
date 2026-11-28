@@ -1,4 +1,4 @@
-import type { Api, Clip, Device, Events, Firewall, Kind, Overview, Settings, Transfer } from "./api";
+import type { Api, Clip, Device, Events, Firewall, Kind, Overview, Settings, Speed, Transfer } from "./api";
 
 const q = new URLSearchParams(location.search);
 let fw = (q.get("fw") ?? "open") as Firewall["state"];
@@ -219,10 +219,50 @@ function fakeQr(): string[] {
   return rows;
 }
 
+let speedTimer = 0;
+let speedRow: Speed | null = null;
+const SPEED_SAMPLE: Record<string, { latency: number; up: number; down: number; lan: boolean }> = {
+  relay: { latency: 38.4, up: 11.6 * 1024 * 1024, down: 52.3 * 1024 * 1024, lan: false },
+  bbbb: { latency: 3.2, up: 61.8 * 1024 * 1024, down: 74.5 * 1024 * 1024, lan: true },
+  cccc: { latency: 81.7, up: 9.8 * 1024 * 1024, down: 10.4 * 1024 * 1024, lan: false },
+};
+
+function mockSpeed(target: string) {
+  clearInterval(speedTimer);
+  const d = devices.find((x) => x.id === target);
+  const r = SPEED_SAMPLE[target] ?? SPEED_SAMPLE.cccc;
+  const base: Speed = { target, name: d?.name ?? "中转服务器", phase: "latency", error: null, lan: r.lan, latency: null, up: null, down: null, rate: 0, progress: 0, note: null };
+  const t0 = Date.now();
+  const SPAN = 3000;
+  speedRow = base;
+  speedTimer = window.setInterval(() => {
+    const t = Date.now() - t0;
+    const jitter = () => 0.82 + Math.random() * 0.3;
+    let s: Speed;
+    if (t < 500) s = { ...base, progress: (t / 500) * 0.05 };
+    else if (t < 500 + SPAN) s = { ...base, phase: "upload", latency: r.latency, rate: r.up * jitter(), progress: 0.05 + ((t - 500) / SPAN) * 0.475 };
+    else if (t < 500 + 2 * SPAN) s = { ...base, phase: "download", latency: r.latency, up: r.up, rate: r.down * jitter(), progress: 0.525 + ((t - 500 - SPAN) / SPAN) * 0.475 };
+    else {
+      clearInterval(speedTimer);
+      s = { ...base, phase: "done", latency: r.latency, up: r.up, down: r.down, progress: 1 };
+    }
+    speedRow = s;
+    emit("cc:speed", s);
+  }, 250);
+}
+
 export function mockApi(): Api {
   if (!q.has("still")) setInterval(() => initialized && !paused && arrive(), 6500);
   if (!q.has("still")) setInterval(tickTransfers, 250);
   if (q.has("revoked")) setTimeout(() => emit("cc:revoked", null), 300);
+  if (q.has("speed"))
+    setTimeout(() => {
+      const r = SPEED_SAMPLE.relay;
+      emit("cc:speed", { target: "relay", name: "中转服务器", phase: "done", error: null, lan: false, latency: r.latency, up: r.up, down: null, rate: 0, progress: 1, note: "中转服务器版本较旧，升级后才能测下载速度" });
+      const b = SPEED_SAMPLE.bbbb;
+      emit("cc:speed", { target: "bbbb", name: "示例手机", phase: "download", error: null, lan: true, latency: b.latency, up: b.up, down: null, rate: b.down * 0.93, progress: 0.71, note: null });
+      emit("cc:speed", { target: "cccc", name: "笔记本", phase: "failed", error: "测速期间线路发生了变化，请重试", lan: false, latency: 81.7, up: null, down: null, rate: 0, progress: 0.3, note: null });
+    }, 200);
   return {
     overview: async () => overview(),
     createGroup: async (a) => {
@@ -347,6 +387,14 @@ export function mockApi(): Api {
         t.finished = Date.now();
         emit("cc:transfer", { ...t });
       }
+    },
+    speedTest: async (target) => {
+      await sleep(80);
+      mockSpeed(target);
+    },
+    cancelSpeedTest: async () => {
+      clearInterval(speedTimer);
+      if (speedRow) emit("cc:speed", { ...speedRow, phase: "cancelled" });
     },
     clearTransfers: async () => {
       transfers = transfers.filter((t) => ["active", "waiting", "asking", "preparing"].includes(t.state));

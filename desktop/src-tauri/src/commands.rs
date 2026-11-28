@@ -142,6 +142,16 @@ pub async fn cancel_transfer(svc: State<'_, Service>, id: String) -> Res<()> {
 }
 
 #[tauri::command]
+pub async fn speed_test(svc: State<'_, Service>, target: String) -> Res<()> {
+    svc.speed_test(&target).await
+}
+
+#[tauri::command]
+pub async fn cancel_speed_test(svc: State<'_, Service>) -> Res<()> {
+    svc.cancel_speed_test().await
+}
+
+#[tauri::command]
 pub async fn clear_transfers(svc: State<'_, Service>) -> Res<()> {
     svc.clear_transfers().await
 }
