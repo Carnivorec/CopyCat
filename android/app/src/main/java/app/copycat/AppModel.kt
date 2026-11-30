@@ -31,6 +31,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val revoked = MutableStateFlow(false)
     val bootOn = MutableStateFlow<Boolean?>(null)
     val daemonPid = MutableStateFlow<String?>(null)
+    val speeds = MutableStateFlow<Map<String, Speed>>(emptyMap())
     private val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toasts = _toasts.asSharedFlow()
 
@@ -90,6 +91,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
             "revoked" -> revoked.value = true
             "join-sas" -> joinSas.value = e.getString("data")
+            "speed" -> runCatching { Parse.speed(e.getJSONObject("data")) }.onSuccess { s -> speeds.value = speeds.value + (s.target to s) }
             "transfer" -> runCatching { Parse.transfer(e.getJSONObject("data")) }.onSuccess { t ->
                 overview.value = overview.value?.let { ov ->
                     val list = if (ov.transfers.any { it.id == t.id }) ov.transfers.map { if (it.id == t.id) t else it } else listOf(t) + ov.transfers
@@ -146,6 +148,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun saveSettings(s: Settings) = viewModelScope.launch { act("saveSettings", "settings" to s.toJson()) }
     fun cancelTransfer(id: String) = viewModelScope.launch { act("cancelTransfer", "id" to id) }
     fun clearTransfers() = viewModelScope.launch { act("clearTransfers") }
+    fun speedTest(target: String) = viewModelScope.launch {
+        try {
+            DaemonClient.request("speedTest", "target" to target)
+        } catch (e: Exception) {
+            toast(e.message ?: "无法测速")
+        }
+    }
+    fun cancelSpeedTest() = viewModelScope.launch { runCatching { DaemonClient.request("cancelSpeedTest") } }
 
     suspend fun invite(): Invite? = try {
         Parse.invite(DaemonClient.request("createInvite") as JSONObject)

@@ -19,6 +19,22 @@ data class Device(
     val maxFile get() = if (lan) maxFileLan else if (relay) maxFileRelay else null
 }
 
+data class Speed(
+    val target: String,
+    val name: String,
+    val phase: String,
+    val error: String? = null,
+    val lan: Boolean = false,
+    val latency: Double? = null,
+    val up: Long? = null,
+    val down: Long? = null,
+    val rate: Long = 0,
+    val progress: Float = 0f,
+    val note: String? = null,
+) {
+    val running get() = phase !in setOf("done", "failed", "cancelled")
+}
+
 data class Clip(
     val id: String,
     val device: String,
@@ -202,6 +218,20 @@ object Parse {
         lanPort = if (j.isNull("lanPort")) null else j.getInt("lanPort"),
         transfers = j.optJSONArray("transfers")?.map(::transfer) ?: emptyList(),
         receiveDir = j.optString("receiveDir"),
+    )
+
+    fun speed(j: JSONObject) = Speed(
+        target = j.getString("target"),
+        name = j.getString("name"),
+        phase = j.getString("phase"),
+        error = j.str("error"),
+        lan = j.getBoolean("lan"),
+        latency = if (j.isNull("latency")) null else j.getDouble("latency"),
+        up = if (j.isNull("up")) null else j.getLong("up"),
+        down = if (j.isNull("down")) null else j.getLong("down"),
+        rate = j.getLong("rate"),
+        progress = j.getDouble("progress").toFloat(),
+        note = j.str("note"),
     )
 
     fun invite(j: JSONObject) = Invite(j.getString("uri"), j.getJSONArray("matrix").let { a -> List(a.length()) { a.getString(it) } })

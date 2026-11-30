@@ -87,6 +87,7 @@ import app.copycat.NotifyPrefs
 import app.copycat.Overview
 import app.copycat.PairRequest
 import app.copycat.Phase
+import app.copycat.Speed
 import app.copycat.Transfer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -525,6 +526,8 @@ private fun DevicesPage(model: AppModel, ov: Overview) {
         Spacer(Modifier.height(16.dp))
         Rule(2.dp)
         ov.devices.forEachIndexed { i, d -> DeviceRow(i + 1, d) { model.removeDevice(d.id) } }
+        val speeds by model.speeds.collectAsState()
+        SpeedSection(ov, speeds, model::speedTest, model::cancelSpeedTest)
         Spacer(Modifier.height(22.dp))
         AnimatedContent(
             targetState = invite,
@@ -538,6 +541,114 @@ private fun DevicesPage(model: AppModel, ov: Overview) {
             }
         }
         Spacer(Modifier.height(32.dp))
+    }
+}
+
+private data class SpeedRowData(val target: String, val name: String, val sub: String, val path: String, val ready: Boolean, val why: String)
+
+private fun mbs(b: Long): String {
+    val v = b / 1024.0 / 1024.0
+    return when {
+        v >= 100 -> "%.0f".format(v)
+        v >= 10 -> "%.1f".format(v)
+        else -> "%.2f".format(v)
+    }
+}
+
+@Composable
+internal fun SpeedSection(ov: Overview, speeds: Map<String, Speed>, onStart: (String) -> Unit, onStop: () -> Unit) {
+    val relay = ov.relay
+    val rows = buildList {
+        if (relay != null && relay.configured) {
+            add(SpeedRowData("relay", "中转服务器", relay.addr, if (relay.connected) "relay" else "off", relay.connected, if (relay.enabled) "未连接" else "已关闭"))
+        }
+        for (d in ov.devices.filter { !it.me }) {
+            val path = if (d.lan) "lan" else if (d.relay) "relay" else "off"
+            add(SpeedRowData(d.id, d.name, if (d.lan) "局域网直连" else if (d.relay) "经中转" else "离线", path, d.online, "离线"))
+        }
+    }
+    if (rows.isEmpty()) return
+    val busy = rows.any { speeds[it.target]?.running == true }
+    Spacer(Modifier.height(18.dp))
+    Section("测速", "延迟 · 上传 · 下载")
+    Spacer(Modifier.height(10.dp))
+    Text("测出当前线路上文件传输能达到的速度。设备之间走与文件传输相同的加密通道和流量控制；到中转服务器测的是本机与服务器之间的上下行。每项约\u00a013\u00a0秒，期间会占满带宽。", style = T.bodyMute)
+    Spacer(Modifier.height(4.dp))
+    rows.forEachIndexed { i, r -> SpeedRow(i + 1, r, speeds[r.target], busy, { onStart(r.target) }, onStop) }
+}
+
+@Composable
+private fun SpeedRow(n: Int, r: SpeedRowData, s: Speed?, busy: Boolean, onStart: () -> Unit, onStop: () -> Unit) {
+    val running = s?.running == true
+    val progress by animateFloatAsState(if (running) maxOf(0.02f, s!!.progress) else 0f, S.gentle(), label = "speed")
+    val up = if (s?.phase == "upload") s.rate else s?.up
+    val down = if (s?.phase == "download") s.rate else s?.down
+    val via = if (s != null && running && r.target != "relay") (if (s.lan) "局域网直连" else "经中转") else r.sub
+    val msg = when (s?.phase) {
+        "failed" -> s.error
+        "cancelled" -> "已取消"
+        else -> s?.note
+    }
+    Column {
+        Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.Top) {
+            Text("%02d".format(n), style = T.mono.copy(color = if (running) C.Red else C.Ink), modifier = Modifier.width(36.dp).padding(top = 6.dp))
+            Column(Modifier.weight(1f)) {
+                Text(r.name, style = text(22.sp, 900, line = 26.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val color = when (r.path) {
+                        "lan" -> C.Red
+                        "relay" -> C.Ink
+                        else -> C.Mute
+                    }
+                    Box(Modifier.size(7.dp).background(color))
+                    Spacer(Modifier.width(7.dp))
+                    Text(via, style = T.monoSmall.copy(color = if (r.path == "relay") C.Ink else color), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            when {
+                running -> TextAction("停止", Icons.Square, onStop, C.Red)
+                !r.ready -> Text(r.why, style = text(14.sp, 500, color = C.Mute), modifier = Modifier.padding(vertical = 8.dp))
+                busy -> Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Gauge, 17.dp, C.Mute)
+                    Spacer(Modifier.width(7.dp))
+                    Text(if (s != null) "重测" else "测速", style = text(14.sp, 700, color = C.Mute))
+                }
+                else -> TextAction(if (s != null) "重测" else "测速", Icons.Gauge, onStart)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 36.dp, top = 12.dp)) {
+            SpeedCell("延迟", s?.latency?.let { if (it >= 100) "%.0f".format(it) else "%.1f".format(it) }, "ms", null, s?.phase == "latency", Modifier.weight(0.8f))
+            SpeedCell("上传", up?.let(::mbs), "MB/s", up, s?.phase == "upload", Modifier.weight(1f))
+            SpeedCell("下载", down?.let(::mbs), "MB/s", down, s?.phase == "download", Modifier.weight(1f))
+        }
+        if (msg != null) {
+            Text(msg, style = text(12.5.sp, 500, line = 18.sp, color = if (s?.phase == "failed") C.Red else Color(0xFF666666)), modifier = Modifier.padding(start = 36.dp, top = 8.dp))
+        }
+        Spacer(Modifier.height(16.dp))
+        Box(Modifier.fillMaxWidth().height(3.dp)) {
+            Rule(modifier = Modifier.align(Alignment.BottomStart))
+            Box(Modifier.fillMaxWidth(progress).height(3.dp).background(C.Red))
+        }
+    }
+}
+
+@Composable
+private fun SpeedCell(label: String, value: String?, unit: String, bytes: Long?, live: Boolean, modifier: Modifier) {
+    Column(modifier) {
+        Text(label, style = T.monoSmall.copy(color = C.Mute))
+        Spacer(Modifier.height(2.dp))
+        if (value == null) {
+            Text("—", style = text(24.sp, 300, F.Grotesk, color = if (live) C.Red else C.Faint))
+        } else {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(value, style = text(24.sp, 800, F.Grotesk, (-0.03).em, color = if (live) C.Red else C.Ink))
+                Spacer(Modifier.width(3.dp))
+                Text(unit, style = T.monoSmall.copy(color = if (live) C.Red else C.Mute), modifier = Modifier.padding(bottom = 4.dp))
+            }
+            if (bytes != null) Text("≈ ${bytes * 8 / 1_000_000} Mbps", style = T.monoSmall.copy(color = C.Mute, fontSize = 10.sp))
+        }
     }
 }
 

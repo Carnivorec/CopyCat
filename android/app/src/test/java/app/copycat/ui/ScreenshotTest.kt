@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -29,6 +30,7 @@ import app.copycat.Payload
 import app.copycat.Phase
 import app.copycat.Relay
 import app.copycat.Settings
+import app.copycat.Speed
 import app.copycat.Transfer
 import android.net.Uri
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -193,6 +195,23 @@ class ScreenshotTest {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
     }
     @Test fun settingsUninstall() = scrolledShot("settings-uninstall", "清除")
+
+    private fun speedShot(name: String) {
+        val model = AppModel(ApplicationProvider.getApplicationContext())
+        val m = 1024L * 1024
+        model.speeds.value = mapOf(
+            "relay" to Speed("relay", "中转服务器", "done", latency = 38.4, up = 11 * m + m / 2, note = "中转服务器版本较旧，升级后才能测下载速度"),
+            "pc" to Speed("pc", "台式机", "download", lan = true, latency = 3.2, up = 61 * m, rate = 69 * m, progress = 0.72f),
+            "nb" to Speed("nb", "笔记本", "failed", error = "测速期间线路发生了变化，请重试", latency = 81.7),
+        )
+        compose.setContent { RootContent(model, Phase.Ready, ov, null, revoked = false, pendingInvite = null, onInviteConsumed = {}, initialPage = Page.Devices) }
+        compose.onAllNodesWithText("笔记本")[1].performScrollTo()
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
+    }
+    @Test fun devicesSpeed() = speedShot("devices-speed")
+    @Config(qualifiers = "w360dp-h780dp-xxhdpi")
+    @Test fun devicesSpeedNarrow() = speedShot("devices-speed-360")
     @Test fun settingsNotify() = scrolledShot("settings-notify", "接受 AI 通过 MCP 发送的文件")
     @Config(qualifiers = "w360dp-h780dp-xxhdpi")
     @Test fun settingsNotifyNarrow() = scrolledShot("settings-notify-360", "接受 AI 通过 MCP 发送的文件")
