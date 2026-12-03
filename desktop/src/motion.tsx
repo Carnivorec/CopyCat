@@ -8,11 +8,12 @@ export function useFlip(box: RefObject<HTMLElement | null>, enter: "down" | "rig
     if (!el) return;
     const next = new Map<string, number>();
     const first = prev.current === null;
+    const base = el.getBoundingClientRect().top - el.scrollTop;
     for (const child of Array.from(el.children) as HTMLElement[]) {
       const id = child.dataset.id;
       if (!id || child.dataset.leaving) continue;
       const m = mo(child);
-      const natural = child.getBoundingClientRect().top - m.y;
+      const natural = child.getBoundingClientRect().top - base - m.y;
       next.set(id, natural);
       const before = prev.current?.get(id);
       if (before !== undefined) {

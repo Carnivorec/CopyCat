@@ -159,6 +159,7 @@ export interface Api {
   setRelayEnabled(enabled: boolean): Promise<void>;
   setupRelay(addr: string): Promise<RelaySetup>;
   relaySetup(): Promise<RelaySetup | null>;
+  exportRelay(): Promise<string | null>;
   setRelayAddr(addr: string): Promise<void>;
   removeRelay(): Promise<void>;
   setPaused(paused: boolean): Promise<void>;
@@ -210,6 +211,7 @@ async function tauriApi(): Promise<Api> {
     setRelayEnabled: (enabled) => invoke("set_relay_enabled", { enabled }),
     setupRelay: (addr) => invoke("setup_relay", { addr }),
     relaySetup: () => invoke("relay_setup"),
+    exportRelay: () => invoke("export_relay"),
     setRelayAddr: (addr) => invoke("set_relay_addr", { addr }),
     removeRelay: () => invoke("remove_relay"),
     setPaused: (paused) => invoke("set_paused", { paused }),

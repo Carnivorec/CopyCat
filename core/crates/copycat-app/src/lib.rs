@@ -108,6 +108,7 @@ const COMPOSE_TEMPLATE: &str = include_str!("../../../../deploy/docker/compose.y
 fn compose_for(addr: &str, key: &str) -> String {
     let port = addr.rsplit_once(':').map_or("8443", |(_, p)| p);
     COMPOSE_TEMPLATE
+        .replace("copycat-relay:latest", concat!("copycat-relay:", env!("CARGO_PKG_VERSION")))
         .replace("${COPYCAT_PORT:-8443}", port)
         .replace("COPYCAT_RELAY_KEY: \"\"", &format!("COPYCAT_RELAY_KEY: \"{key}\""))
 }
@@ -1006,5 +1007,6 @@ mod tests {
         assert!(c.contains("\"9443:8443/udp\"") && c.contains("\"9443:8443/tcp\""), "{c}");
         assert!(c.contains("COPYCAT_RELAY_KEY: \"ccr1-abc\""), "{c}");
         assert!(!c.contains("COPYCAT_PORT"), "端口应已填好：{c}");
+        assert!(c.contains(concat!("copycat-relay:", env!("CARGO_PKG_VERSION"))) && !c.contains(":latest"), "{c}");
     }
 }

@@ -59,4 +59,4 @@
 
 <img src="assets/relay.png" alt="配置中转服务器" width="600">
 
-一键生成 `compose.yml` 文件（端口与密钥已经填好）。在 VPS 上新建目录，下载仓库中的 [`deploy/docker/setup.sh`](deploy/docker/setup.sh)，把复制的内容保存为同目录下的 `compose.yml`，运行 `bash setup.sh` 即可自动拉取镜像并启动。
+点“导出部署包”，得到 `copycat-relay` 文件夹：里面有 Linux 版中转程序（amd64 与 arm64）、填好端口与密钥的 `compose.yml` 和 [`setup.sh`](deploy/setup.sh)。把整个文件夹上传到 VPS，在文件夹里运行 `bash setup.sh`：装有 Docker 时用 Docker 运行，先拉取与电脑端同版本的镜像，拉不到就用包里的程序在本机构建；没有 Docker 时安装为 systemd 服务。之后重新导出、再运行一次即可更新。

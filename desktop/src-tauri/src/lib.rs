@@ -1,5 +1,6 @@
 mod bridge;
 mod commands;
+mod deploy;
 pub mod firewall;
 mod host;
 mod logfile;
@@ -99,6 +100,7 @@ pub fn run() {
             commands::set_relay_enabled,
             commands::setup_relay,
             commands::relay_setup,
+            commands::export_relay,
             commands::set_relay_addr,
             commands::remove_relay,
             commands::set_paused,

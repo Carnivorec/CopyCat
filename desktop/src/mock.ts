@@ -328,6 +328,10 @@ export function mockApi(): Api {
       return fakeSetup();
     },
     relaySetup: async () => (relayAddr && relayKey ? fakeSetup() : null),
+    exportRelay: async () => {
+      await sleep(400);
+      return "D:\\Downloads\\copycat-relay";
+    },
     setRelayAddr: async (addr) => {
       relayAddr = addr;
       emit("cc:changed", "status");

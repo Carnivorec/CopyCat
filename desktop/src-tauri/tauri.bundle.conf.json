@@ -1,0 +1,9 @@
+{
+  "build": { "beforeBuildCommand": "pnpm build && pwsh -NoProfile -File ../deploy/build-relay.ps1" },
+  "bundle": {
+    "resources": {
+      "../../target/x86_64-unknown-linux-musl/release/copycat-relay": "relay/amd64/copycat-relay",
+      "../../target/aarch64-unknown-linux-musl/release/copycat-relay": "relay/arm64/copycat-relay"
+    }
+  }
+}

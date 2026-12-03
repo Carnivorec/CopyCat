@@ -79,6 +79,22 @@ pub async fn relay_setup(svc: State<'_, Service>) -> Res<Option<RelaySetup>> {
 }
 
 #[tauri::command]
+pub async fn export_relay(app: AppHandle, svc: State<'_, Service>) -> Res<Option<String>> {
+    let setup = svc.relay_setup().await?.ok_or("只有生成中转密钥的设备上才能导出部署包")?;
+    let dialog = app.clone();
+    let picked = tokio::task::spawn_blocking(move || {
+        dialog.dialog().file().set_title("选择部署包的保存位置").blocking_pick_folder()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(parent) = picked.and_then(|d| d.into_path().ok()) else { return Ok(None) };
+    let out = crate::deploy::export(&parent, &setup.compose)?;
+    let out = out.display().to_string();
+    app.opener().open_path(&out, None::<&str>).map_err(|e| format!("无法打开：{e}"))?;
+    Ok(Some(out))
+}
+
+#[tauri::command]
 pub async fn set_relay_addr(svc: State<'_, Service>, addr: String) -> Res<()> {
     svc.set_relay_addr(&addr).await
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Copy, FolderOpen, Gauge, Keyboard, Laptop, LogOut, Monitor, Plus, Search, Smartphone, Square, Trash2, X } from "lucide-react";
+import { Copy, FolderDown, FolderOpen, Gauge, Keyboard, Laptop, LogOut, Monitor, Plus, Search, Smartphone, Square, Trash2, X } from "lucide-react";
 import { useApp } from "./App";
 import type { Clip, Device, Firewall, RelaySetup, Settings, Speed } from "./api";
 import { fmtSize, fmtTime, isCJK, KIND_LABEL, otpDigits } from "./format";
@@ -862,8 +862,9 @@ function RelaySection() {
 }
 
 function RelayDeploy({ setup, onClose }: { setup: RelaySetup; onClose(): void }) {
-  const { toast } = useApp();
+  const { api, toast } = useApp();
   const panel = useRef<HTMLDivElement>(null);
+  const [exporting, setExporting] = useState(false);
   const port = setup.addr.split(":").pop();
   useLayoutEffect(() => {
     const m = mo(panel.current!);
@@ -876,22 +877,34 @@ function RelayDeploy({ setup, onClose }: { setup: RelaySetup; onClose(): void })
     await navigator.clipboard.writeText(text).catch(() => {});
     toast(`${what}已复制（不会同步到其他设备）`);
   };
+  const exportPack = async () => {
+    setExporting(true);
+    try {
+      const dir = await api.exportRelay();
+      if (dir) toast(`部署包已导出到 ${dir}`);
+    } catch (e) {
+      toast(String(e));
+    } finally {
+      setExporting(false);
+    }
+  };
   return (
     <div className="deploy" ref={panel}>
       <div className="meta"><b>部署</b><span className="mono">COPYCAT_RELAY_KEY</span></div>
-      <h3>把密钥填到 VPS 上</h3>
+      <h3>把中转部署到 VPS 上</h3>
       <ol className="steps">
-        <li><b>01</b>在 VPS 上新建目录，下载仓库中的 deploy/docker/setup.sh。</li>
-        <li><b>02</b>点“复制 compose.yml”，在该目录中保存为同名文件（端口 {port} 与密钥已经填好）。</li>
-        <li><b>03</b>运行 bash setup.sh，自动拉取镜像并启动。云服务商的安全组需放行 UDP 与 TCP {port} 端口。</li>
+        <li><b>01</b>点“导出部署包”，得到 copycat-relay 文件夹：里面有 Linux 版中转程序、setup.sh 和填好端口 {port} 与密钥的 compose.yml。</li>
+        <li><b>02</b>把整个文件夹上传到 VPS（scp、WinSCP 都行），在文件夹里运行 bash setup.sh。装有 Docker 时用 Docker 运行，拉不到镜像就用包里的程序在本机构建；没有 Docker 时安装为系统服务。</li>
+        <li><b>03</b>在云服务商的安全组放行 UDP 与 TCP {port} 端口；域名托管在 Cloudflare 时要设为“仅 DNS”。</li>
       </ol>
       <div className="key">{setup.key}</div>
       <div className="ops">
-        <button className="btn-primary" onClick={() => copy(setup.compose, "compose.yml ")}><Copy /> 复制 compose.yml</button>
+        <button className="btn-primary" disabled={exporting} onClick={exportPack}><FolderDown /> {exporting ? "正在导出…" : "导出部署包"}</button>
+        <button className="btn-ghost" onClick={() => copy(setup.compose, "compose.yml ")}>复制 compose.yml</button>
         <button className="btn-ghost" onClick={() => copy(setup.key, "密钥")}>复制密钥</button>
         <button className="btn-ghost" onClick={onClose}>收起</button>
       </div>
-      <p className="note">密钥就是服务器的身份，只保存在本机，请勿外传。重新生成后旧密钥立即失效，需要同时更新服务器。</p>
+      <p className="note">密钥就是服务器的身份，只保存在本机，部署包里也带着它，请勿外传。重新生成后旧密钥立即失效，需要重新导出部署包并在服务器上再运行一次 setup.sh。</p>
     </div>
   );
 }
