@@ -47,6 +47,15 @@ case "$MODE" in
             $SUDO docker build --build-arg "TARGETARCH=$ARCH" -t "$IMAGE" .
         fi
         $SUDO docker compose up -d
+        if command -v ufw >/dev/null 2>&1 && $SUDO ufw status | grep -q "Status: active"; then
+            if command -v ufw-docker >/dev/null 2>&1; then
+                $SUDO ufw-docker allow copycat-relay 8443/udp >/dev/null
+                $SUDO ufw-docker allow copycat-relay 8443/tcp >/dev/null
+            elif $SUDO grep -q "BEGIN UFW AND DOCKER" /etc/ufw/after.rules 2>/dev/null; then
+                $SUDO ufw route allow proto udp from any to any port 8443 comment "copycat relay" >/dev/null
+                $SUDO ufw route allow proto tcp from any to any port 8443 comment "copycat relay" >/dev/null
+            fi
+        fi
         sleep 2
         $SUDO docker compose logs --tail 5 relay
         LOGS="docker compose logs -f（在本目录执行）"
