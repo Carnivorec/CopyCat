@@ -20,6 +20,13 @@ esac
 SUDO=""
 [[ $EUID -ne 0 ]] && SUDO="sudo"
 
+UFW=0
+if command -v ufw >/dev/null 2>&1 && $SUDO ufw status | grep -q "Status: active"; then
+    UFW=1
+    $SUDO ufw allow "$PORT/udp" comment "copycat relay" >/dev/null
+    $SUDO ufw allow "$PORT/tcp" comment "copycat relay" >/dev/null
+fi
+
 MODE="${1:-}"
 if [[ -z "$MODE" ]]; then
     if command -v docker >/dev/null 2>&1 && $SUDO docker compose version >/dev/null 2>&1; then
@@ -47,7 +54,7 @@ case "$MODE" in
             $SUDO docker build --build-arg "TARGETARCH=$ARCH" -t "$IMAGE" .
         fi
         $SUDO docker compose up -d
-        if command -v ufw >/dev/null 2>&1 && $SUDO ufw status | grep -q "Status: active"; then
+        if [[ $UFW -eq 1 ]]; then
             if command -v ufw-docker >/dev/null 2>&1; then
                 $SUDO ufw-docker allow copycat-relay 8443/udp >/dev/null
                 $SUDO ufw-docker allow copycat-relay 8443/tcp >/dev/null
@@ -78,10 +85,6 @@ case "$MODE" in
         sed "s/0\.0\.0\.0:8443/0.0.0.0:$PORT/" copycat-relay.service | $SUDO tee /etc/systemd/system/copycat-relay.service >/dev/null
         $SUDO chmod 0644 /etc/systemd/system/copycat-relay.service
         printf 'COPYCAT_RELAY_KEY=%s\n' "$KEY" | $SUDO sh -c 'umask 077; cat > /etc/copycat-relay.env'
-        if command -v ufw >/dev/null 2>&1 && $SUDO ufw status | grep -q "Status: active"; then
-            $SUDO ufw allow "$PORT/udp" >/dev/null
-            $SUDO ufw allow "$PORT/tcp" >/dev/null
-        fi
         $SUDO systemctl daemon-reload
         $SUDO systemctl enable copycat-relay >/dev/null 2>&1
         $SUDO systemctl restart copycat-relay
@@ -102,3 +105,6 @@ cat <<EOF
 域名托管在 Cloudflare 时，中转子域名必须设为“仅 DNS”（灰色云朵）。
 查看日志：$LOGS
 EOF
+if [[ $UFW -eq 0 ]]; then
+    echo "本机没有启用 ufw；如果使用 firewalld 等其他防火墙，需自行放行 UDP $PORT 与 TCP $PORT。"
+fi

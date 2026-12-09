@@ -13,7 +13,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT/bin/amd64" "$OUT/bin/arm64"
 cp target/x86_64-unknown-linux-musl/release/copycat-relay "$OUT/bin/amd64/"
 cp target/aarch64-unknown-linux-musl/release/copycat-relay "$OUT/bin/arm64/"
-cp deploy/setup.sh deploy/docker/Dockerfile deploy/docker/compose.yml deploy/copycat-relay.service "$OUT/"
+cp deploy/setup.sh deploy/uninstall.sh deploy/docker/Dockerfile deploy/docker/compose.yml deploy/copycat-relay.service "$OUT/"
 TAR="$ROOT/artifacts/copycat-relay.tar"
 tar -C "$ROOT/artifacts" --owner=0 --group=0 --exclude=copycat-relay/bin -cf "$TAR" copycat-relay
 tar -C "$ROOT/artifacts" --owner=0 --group=0 --mode=0755 -rf "$TAR" copycat-relay/bin

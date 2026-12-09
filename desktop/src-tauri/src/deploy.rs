@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
-const FILES: [(&str, &str); 3] = [
+const FILES: [(&str, &str); 4] = [
     ("setup.sh", include_str!("../../../deploy/setup.sh")),
+    ("uninstall.sh", include_str!("../../../deploy/uninstall.sh")),
     ("Dockerfile", include_str!("../../../deploy/docker/Dockerfile")),
     ("copycat-relay.service", include_str!("../../../deploy/copycat-relay.service")),
 ];

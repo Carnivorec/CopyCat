@@ -136,7 +136,7 @@ jobs:
         env:
           VERSION: ${{ needs.image.outputs.version }}
         run: |
-          cp deploy/setup.sh deploy/docker/Dockerfile deploy/copycat-relay.service pkg/
+          cp deploy/setup.sh deploy/uninstall.sh deploy/docker/Dockerfile deploy/copycat-relay.service pkg/
           KEY="ccr1-$(head -c 64 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=')"
           sed -e "s/copycat-relay:latest/copycat-relay:$VERSION/" \
               -e 's/${COPYCAT_PORT:-8443}/9443/' \
@@ -149,7 +149,9 @@ jobs:
         run: |
           bash setup.sh docker
           sudo docker compose logs relay | grep -q "中转服务器已启动"
-          sudo docker compose down
+          bash uninstall.sh
+          test -z "$(sudo docker ps -aq -f name=^copycat-relay$)"
+          test -d data
 
       - name: 以 systemd 方式部署
         working-directory: pkg
@@ -158,3 +160,13 @@ jobs:
           systemctl is-active copycat-relay
           sudo journalctl -u copycat-relay --no-pager | grep -q "中转服务器已启动"
           sudo ss -lunp | grep -q ":9443"
+
+      - name: 卸载 systemd 部署
+        working-directory: pkg
+        run: |
+          bash uninstall.sh --purge
+          test ! -e /etc/systemd/system/copycat-relay.service
+          test ! -e /usr/local/bin/copycat-relay
+          test ! -e /var/lib/copycat-relay
+          if id copycat; then exit 1; fi
+          if sudo ss -lunp | grep -q ":9443"; then exit 1; fi
