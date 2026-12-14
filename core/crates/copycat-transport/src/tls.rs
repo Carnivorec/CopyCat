@@ -140,7 +140,7 @@ impl Default for Tuning {
 
 impl Tuning {
     pub fn mobile() -> Self {
-        Self { keep_alive: Some(Duration::from_secs(25)), idle_timeout: Duration::from_secs(600), ..Self::default() }
+        Self { idle_timeout: Duration::from_secs(600), ..Self::default() }
     }
 
     pub fn server() -> Self {
@@ -249,12 +249,6 @@ impl ServerCertVerifier for PinnedKeyVerifier {
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
         vec![SignatureScheme::ED25519]
     }
-}
-
-pub fn client_endpoint(relay_key: [u8; 32], tuning: &Tuning) -> Result<quinn::Endpoint> {
-    let mut ep = quinn::Endpoint::client("0.0.0.0:0".parse().expect("合法地址"))?;
-    ep.set_default_client_config(client_config(relay_key, tuning)?);
-    Ok(ep)
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ use copycat_crypto::{DeviceIdentity, DeviceRecord, Platform, Roster};
 use copycat_proto::relay::{self, client_message::Body as C, error_code};
 use copycat_relay::{Limits, RelayServer};
 use copycat_transport::relay_client::{self, AuthMode, RelayAddr, RelayEvent, RelayHandle};
-use copycat_transport::tls::{RelayKey, Tuning, client_endpoint};
+use copycat_transport::tls::{RelayKey, Tuning};
 use tokio::sync::mpsc::Receiver;
 
 struct Dev {
@@ -37,8 +37,7 @@ async fn connect(
     relay: &RelayAddr,
     auth: AuthMode,
 ) -> copycat_transport::Result<(RelayHandle, Receiver<RelayEvent>, relay_client::Session)> {
-    let ep = client_endpoint(relay.key, &Tuning::default()).unwrap();
-    relay_client::connect(&ep, relay, &Tuning::default(), auth).await
+    relay_client::connect(relay, &Tuning::default(), auth).await
 }
 
 async fn next_event(rx: &mut Receiver<RelayEvent>, pred: impl Fn(&RelayEvent) -> bool) -> RelayEvent {
@@ -74,6 +73,42 @@ async fn setup() -> Group {
     ha.send(C::RosterPush(relay::RosterPush { ops: vec![op] })).await.unwrap();
     next_event(&mut ra, |e| matches!(e, RelayEvent::Roster(ops) if ops.len() == 2)).await;
     Group { relay, a, b, roster, ha, ra }
+}
+
+#[tokio::test]
+async fn mobile_quic_detects_a_silent_udp_path() {
+    let a = dev("mobile");
+    let (roster, genesis) = Roster::create(&a.id, &a.rec, 1).unwrap();
+    let mut relay = start_relay(*roster.group_id()).await;
+    let server = relay.addr.parse::<std::net::SocketAddr>().unwrap();
+    let proxy = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    relay.addr = proxy.local_addr().unwrap().to_string();
+    let socket = proxy.clone();
+    let forward = tokio::spawn(async move {
+        let mut buf = [0; 65536];
+        let mut client = None;
+        loop {
+            let (n, from) = socket.recv_from(&mut buf).await.unwrap();
+            let to = if from == server {
+                client.unwrap()
+            } else {
+                client = Some(from);
+                server
+            };
+            socket.send_to(&buf[..n], to).await.unwrap();
+        }
+    });
+    let mut tuning = Tuning::mobile();
+    assert_eq!(tuning.keep_alive, Some(Duration::from_secs(15)));
+    tuning.keep_alive = Some(Duration::from_millis(250));
+    let auth = AuthMode::Device { identity: a.id, roster_ops: vec![genesis] };
+    let (h, mut rx, session) = relay_client::connect(&relay, &tuning, auth).await.unwrap();
+    assert!(session.quic);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(!h.is_closed());
+    forward.abort();
+    next_event(&mut rx, |e| matches!(e, RelayEvent::Closed(_))).await;
+    assert!(h.is_closed());
 }
 
 #[tokio::test]
@@ -288,8 +323,7 @@ async fn connect_via(
     path: PathPref,
 ) -> copycat_transport::Result<(RelayHandle, Receiver<RelayEvent>, relay_client::Session)> {
     let t = tuning(path);
-    let ep = client_endpoint(relay.key, &t).unwrap();
-    relay_client::connect(&ep, relay, &t, auth).await
+    relay_client::connect(relay, &t, auth).await
 }
 
 #[tokio::test]
@@ -360,6 +394,32 @@ async fn auto_falls_back_to_tcp_when_udp_blocked() {
 }
 
 #[tokio::test]
+async fn auto_falls_back_when_quic_dies_during_auth() {
+    let a = dev("mobile");
+    let (roster, genesis) = Roster::create(&a.id, &a.rec, 1).unwrap();
+    let key = RelayKey::generate(*roster.group_id()).unwrap();
+    let cfg = copycat_transport::tls::server_config(&key.cert().unwrap(), &Tuning::server()).unwrap();
+    let local = "127.0.0.1:0".parse().unwrap();
+    let udp = quinn::Endpoint::server(cfg, local).unwrap();
+    let addr = udp.local_addr().unwrap();
+    let limits = Limits { tcp_listen: Some(addr), ..Limits::default() };
+    let server = RelayServer::bind_ephemeral(local, &key, limits).unwrap();
+    tokio::spawn(server.run());
+    let interrupted = tokio::spawn(async move {
+        let c = udp.accept().await.unwrap().await.unwrap();
+        let _stream = c.accept_bi().await.unwrap();
+        c.close(0u32.into(), b"");
+        udp.wait_idle().await;
+    });
+    let relay = RelayAddr { addr: addr.to_string(), key: key.public() };
+    let auth = AuthMode::Device { identity: a.id, roster_ops: vec![genesis] };
+    let (h, _rx, sess) = connect(&relay, auth).await.unwrap();
+    assert!(!sess.quic);
+    tokio::time::timeout(Duration::from_secs(5), interrupted).await.unwrap().unwrap();
+    h.close();
+}
+
+#[tokio::test]
 async fn tcp_idle_client_is_dropped_but_pinging_client_stays() {
     let (a, b) = (dev("a"), dev("b"));
     let (mut roster, genesis) = Roster::create(&a.id, &a.rec, 1).unwrap();
@@ -375,10 +435,7 @@ async fn tcp_idle_client_is_dropped_but_pinging_client_stays() {
     let tcp = |keep_alive| Tuning { path: PathPref::TcpOnly, keep_alive, ..Tuning::default() };
     let connect_tcp = |auth, t: Tuning| {
         let relay = relay.clone();
-        async move {
-            let ep = client_endpoint(relay.key, &t).unwrap();
-            relay_client::connect(&ep, &relay, &t, auth).await.unwrap()
-        }
+        async move { relay_client::connect(&relay, &t, auth).await.unwrap() }
     };
     let (ha, mut ra, _) = connect_tcp(
         AuthMode::Device { identity: a.id.clone(), roster_ops: vec![genesis] },

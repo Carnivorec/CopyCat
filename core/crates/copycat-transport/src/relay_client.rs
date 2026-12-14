@@ -1,5 +1,6 @@
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use copycat_crypto::{DeviceId, DeviceIdentity, relay_auth};
@@ -57,6 +58,7 @@ pub enum RelayEvent {
 pub struct RelayHandle {
     tx: mpsc::Sender<ClientMessage>,
     closer: Closer,
+    silent_timeout: Arc<AtomicBool>,
 }
 
 impl RelayHandle {
@@ -82,6 +84,10 @@ impl RelayHandle {
         self.closer.is_closed()
     }
 
+    pub fn quic_timed_out(&self) -> bool {
+        self.silent_timeout.load(Ordering::Acquire)
+    }
+
     pub fn rtt(&self) -> Duration {
         self.closer.rtt()
     }
@@ -95,20 +101,13 @@ async fn resolve(addr: &str) -> Result<SocketAddr> {
         .ok_or_else(|| TransportError::Connect(format!("无法解析地址 {addr}")))
 }
 
-async fn connect_quic(
-    endpoint: &quinn::Endpoint,
-    sock: SocketAddr,
-    relay: &RelayAddr,
-    tuning: &Tuning,
-) -> Result<RawConn> {
+async fn connect_quic(sock: SocketAddr, relay: &RelayAddr, tuning: &Tuning) -> Result<RawConn> {
+    let ip = if sock.ip().is_loopback() { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED };
+    let endpoint = quinn::Endpoint::client((ip, 0).into())?;
     let cfg = tls::client_config(relay.key, tuning)?;
     let connecting =
         endpoint.connect_with(cfg, sock, PINNED_SERVER_NAME).map_err(|e| TransportError::Connect(e.to_string()))?;
-    let conn = tokio::time::timeout(tuning.quic_connect_timeout, connecting)
-        .await
-        .map_err(|_| TransportError::Timeout)?
-        .map_err(|e| TransportError::Connect(e.to_string()))?;
-    let (send, recv) = conn.open_bi().await.map_err(|e| TransportError::Connect(e.to_string()))?;
+    let (conn, send, recv) = crate::conn::open_quic(connecting, tuning.quic_connect_timeout).await?;
     let mut binding = [0u8; relay_auth::EXPORTER_LEN];
     conn.export_keying_material(&mut binding, relay_auth::EXPORTER_LABEL, b"")
         .map_err(|_| TransportError::Protocol("无法导出通道绑定值".into()))?;
@@ -136,44 +135,49 @@ async fn connect_tcp(sock: SocketAddr, relay: &RelayAddr) -> Result<RawConn> {
 }
 
 pub async fn connect(
-    endpoint: &quinn::Endpoint,
     relay: &RelayAddr,
     tuning: &Tuning,
     auth: AuthMode,
 ) -> Result<(RelayHandle, mpsc::Receiver<RelayEvent>, Session)> {
     let sock = resolve(&relay.addr).await?;
-    let raw = match tuning.path {
-        PathPref::QuicOnly => connect_quic(endpoint, sock, relay, tuning).await?,
-        PathPref::TcpOnly => connect_tcp(sock, relay).await?,
-        PathPref::Auto => match connect_quic(endpoint, sock, relay, tuning).await {
-            Ok(raw) => raw,
-            Err(e) => {
-                debug!(error = %e, "QUIC 不可用，回退到 TCP");
-                connect_tcp(sock, relay).await?
-            }
-        },
-    };
-    authenticate(raw, relay, tuning, auth).await
+    if tuning.path != PathPref::TcpOnly {
+        let error = match connect_quic(sock, relay, tuning).await {
+            Ok(raw) => match authenticate(raw, relay, tuning, &auth).await {
+                Err(e @ (TransportError::Io(_) | TransportError::Timeout | TransportError::Closed))
+                    if matches!(auth, AuthMode::Device { .. }) =>
+                {
+                    e
+                }
+                result => return result,
+            },
+            Err(e) => e,
+        };
+        if tuning.path == PathPref::QuicOnly {
+            return Err(error);
+        }
+        debug!(%error, "QUIC 不可用，回退到 TCP");
+    }
+    let raw = connect_tcp(sock, relay).await?;
+    authenticate(raw, relay, tuning, &auth).await
 }
 
 async fn authenticate(
     raw: RawConn,
     relay: &RelayAddr,
     tuning: &Tuning,
-    auth: AuthMode,
+    auth: &AuthMode,
 ) -> Result<(RelayHandle, mpsc::Receiver<RelayEvent>, Session)> {
     let RawConn { read, write, binding, closer, .. } = raw;
     let mut w = FramedWrite::new(write, MAX_DATA_FRAME);
     let mut r = FramedRead::new(read, MAX_DATA_FRAME);
 
-    w.send(&ClientMessage::new(C::Ping(relay::Ping { nonce: 0 }))).await?;
-
     let result = tokio::time::timeout(AUTH_TIMEOUT, async {
-        let challenge = match r.recv::<ServerMessage>().await?.and_then(|m| m.body) {
+        w.send(&ClientMessage::new(C::Ping(relay::Ping { nonce: 0 }))).await?;
+        let challenge = match r.recv::<ServerMessage>().await?.ok_or(TransportError::Closed)?.body {
             Some(S::Challenge(c)) => c,
             _ => return Err(TransportError::Protocol("未收到挑战".into())),
         };
-        let first = match &auth {
+        let first = match auth {
             AuthMode::Device { identity, roster_ops } => {
                 let sig = relay_auth::sign(identity, &challenge.nonce, &relay.key, &binding);
                 C::Auth(relay::Auth {
@@ -190,7 +194,7 @@ async fn authenticate(
         w.send(&ClientMessage::new(first)).await?;
 
         let quic = closer.is_quic();
-        match r.recv::<ServerMessage>().await?.and_then(|m| m.body) {
+        match r.recv::<ServerMessage>().await?.ok_or(TransportError::Closed)?.body {
             Some(S::AuthResult(res)) if res.ok => Ok(Session {
                 online: res.online.iter().filter_map(|b| DeviceId::from_slice(b).ok()).collect(),
                 pairing: None,
@@ -224,22 +228,33 @@ async fn authenticate(
 
     let (out_tx, out_rx) = mpsc::channel::<ClientMessage>(OUTBOX);
     let (ev_tx, ev_rx) = mpsc::channel::<RelayEvent>(OUTBOX);
+    let silent_timeout = Arc::new(AtomicBool::new(false));
     let stream = !closer.is_quic();
-    let ping_every = tuning.keep_alive.filter(|_| stream);
+    let check_every = tuning.keep_alive.filter(|k| stream || tuning.idle_timeout > *k * 4);
     let dead_after =
         stream.then(|| tuning.keep_alive.map_or(tuning.idle_timeout, |k| (k * 3).min(tuning.idle_timeout)));
-    tokio::spawn(write_loop(w, out_rx, closer.clone(), ping_every));
+    tokio::spawn(write_loop(w, out_rx, closer.clone(), check_every, silent_timeout.clone()));
     tokio::spawn(read_loop(r, ev_tx, closer.clone(), dead_after));
-    Ok((RelayHandle { tx: out_tx, closer }, ev_rx, session))
+    Ok((RelayHandle { tx: out_tx, closer, silent_timeout }, ev_rx, session))
 }
 
 async fn write_loop(
     mut w: FramedWrite<BoxWrite>,
     mut out_rx: mpsc::Receiver<ClientMessage>,
     wc: Closer,
-    ping_every: Option<Duration>,
+    check_every: Option<Duration>,
+    silent_timeout: Arc<AtomicBool>,
 ) {
-    let mut ping = ping_every.map(|d| tokio::time::interval_at(Instant::now() + d, d));
+    let mut timer = check_every.map(|d| {
+        let mut i = tokio::time::interval_at(Instant::now() + d, d);
+        i.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        i
+    });
+    let mut last_rx = match &wc {
+        Closer::Quic(c) => c.stats().udp_rx.datagrams,
+        Closer::Stream(_) => 0,
+    };
+    let mut silent = 0;
     let mut pace = Pacer::new(MSG_RATE, MSG_BURST);
     loop {
         let m = tokio::select! {
@@ -247,7 +262,20 @@ async fn write_loop(
                 Some(m) => m,
                 None => break,
             },
-            () = tick(&mut ping) => ClientMessage::new(C::Ping(relay::Ping { nonce: 0 })),
+            () = tick(&mut timer) => match &wc {
+                Closer::Stream(_) => ClientMessage::new(C::Ping(relay::Ping { nonce: 0 })),
+                Closer::Quic(c) => {
+                    let rx = c.stats().udp_rx.datagrams;
+                    silent = if rx == last_rx { silent + 1 } else { 0 };
+                    last_rx = rx;
+                    if silent >= 4 {
+                        debug!("连续四个保活周期没有收到 QUIC 回包，断开");
+                        silent_timeout.store(true, Ordering::Release);
+                        break;
+                    }
+                    continue;
+                }
+            },
             () = wc.closed() => break,
         };
         if let Some(wait) = pace.take(Instant::now()) {
@@ -395,7 +423,7 @@ mod tests {
         let relay = RelayAddr { addr: "127.0.0.1:1".into(), key: [0; 32] };
         let identity = Arc::new(DeviceIdentity::generate().unwrap());
         let auth = AuthMode::Device { identity, roster_ops: vec![] };
-        let (h, rx, _) = authenticate(raw, &relay, &tuning, auth).await.unwrap();
+        let (h, rx, _) = authenticate(raw, &relay, &tuning, &auth).await.unwrap();
         let (sr, sw) = server.await.unwrap();
         (h, rx, sr, sw)
     }

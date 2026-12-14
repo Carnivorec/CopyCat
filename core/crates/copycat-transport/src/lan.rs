@@ -116,11 +116,7 @@ impl LanEndpoint {
 
     pub async fn connect(&self, addr: SocketAddr, timeout: Duration) -> Result<LanConn> {
         let connecting = self.ep.connect(addr, SERVER_NAME).map_err(|e| TransportError::Connect(e.to_string()))?;
-        let conn = tokio::time::timeout(timeout, connecting)
-            .await
-            .map_err(|_| TransportError::Timeout)?
-            .map_err(|e| TransportError::Connect(e.to_string()))?;
-        let (send, recv) = conn.open_bi().await.map_err(|e| TransportError::Connect(e.to_string()))?;
+        let (conn, send, recv) = crate::conn::open_quic(connecting, timeout).await?;
         Ok(LanConn { read: FramedRead::new(recv, MAX_DATA_FRAME), write: FramedWrite::new(send, MAX_DATA_FRAME), conn })
     }
 

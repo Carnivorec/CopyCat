@@ -5,6 +5,22 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::watch;
 
+use crate::{Result, TransportError};
+
+pub(crate) async fn open_quic(
+    connecting: quinn::Connecting,
+    timeout: Duration,
+) -> Result<(quinn::Connection, quinn::SendStream, quinn::RecvStream)> {
+    tokio::time::timeout(timeout, async {
+        let conn = connecting.await?;
+        let (send, recv) = conn.open_bi().await?;
+        Ok::<_, quinn::ConnectionError>((conn, send, recv))
+    })
+    .await
+    .map_err(|_| TransportError::Timeout)?
+    .map_err(|e| TransportError::Connect(e.to_string()))
+}
+
 pub type BoxRead = Box<dyn AsyncRead + Send + Unpin>;
 pub type BoxWrite = Box<dyn AsyncWrite + Send + Unpin>;
 

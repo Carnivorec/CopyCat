@@ -65,13 +65,17 @@ pub(crate) fn spawn_discovery_loop(d: Arc<Discovery>, out: mpsc::Sender<LanIn>) 
 
 pub(crate) fn spawn_accept_loop(ep: Arc<LanEndpoint>, ids: Arc<AtomicU64>, out: mpsc::Sender<LanIn>) {
     tokio::spawn(async move {
-        while let Some(res) = ep.accept().await {
+        loop {
+            let res = tokio::select! {
+                () = out.closed() => break,
+                res = ep.accept() => match res {
+                    Some(res) => res,
+                    None => break,
+                },
+            };
             let Ok(conn) = res else { continue };
             let id = ids.fetch_add(1, Ordering::Relaxed);
             tokio::spawn(run_conn(id, conn, None, out.clone()));
-            if out.is_closed() {
-                break;
-            }
         }
     });
 }

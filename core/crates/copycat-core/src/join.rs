@@ -10,7 +10,6 @@ use copycat_proto::peer::{PeerFrame, peer_frame::Kind};
 use copycat_store::Store;
 use copycat_transport::lan::{self as tlan, LanConn, LanEndpoint};
 use copycat_transport::relay_client::{self, AuthMode, RelayAddr, RelayEvent, RelayHandle};
-use copycat_transport::tls::client_endpoint;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
@@ -105,9 +104,8 @@ async fn dial_relay(invite: &PairingInvite, cfg: &NodeConfig) -> Result<Option<(
     let relay = RelayAddr { addr, key };
     let ticket_id = invite.secret.ticket_id();
     let relay_auth = invite.secret.relay_auth();
-    let ep = client_endpoint(relay.key, &cfg.tuning)?;
     let (handle, rx, sess) =
-        relay_client::connect(&ep, &relay, &cfg.tuning, AuthMode::PairJoin { ticket_id, relay_auth }).await?;
+        relay_client::connect(&relay, &cfg.tuning, AuthMode::PairJoin { ticket_id, relay_auth }).await?;
     let (peer, _temp_id) = sess.pairing.ok_or_else(|| CoreError::Pairing("服务器未建立配对通道".into()))?;
     if peer != invite.inviter_id {
         handle.close();
