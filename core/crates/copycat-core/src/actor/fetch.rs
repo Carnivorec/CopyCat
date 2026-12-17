@@ -133,6 +133,9 @@ impl Actor {
 
     async fn fail_fetch(&mut self, id: [u8; 16], reason: &'static str) {
         let Some(f) = self.fetches.map.remove(&id) else { return };
+        if let Some(tid) = f.transfer {
+            let _ = Box::pin(self.cancel_transfer(tid)).await;
+        }
         info!(reason, "未能拉取剪贴板内容");
         for w in f.waiters {
             let _ = w.send(Err(CoreError::InvalidState(reason)));

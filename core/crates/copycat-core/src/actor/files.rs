@@ -72,6 +72,7 @@ struct Progress {
     sampled_done: u64,
     created_ms: u64,
     finished_ms: Option<u64>,
+    reported_end: bool,
 }
 
 impl Progress {
@@ -84,6 +85,7 @@ impl Progress {
             sampled_done: 0,
             created_ms: now_ms(),
             finished_ms: None,
+            reported_end: false,
         }
     }
 
@@ -219,8 +221,9 @@ impl Out {
         self.state = state;
         self.cancel.store(true, Ordering::Relaxed);
         self.p.finished_ms = Some(now_ms());
-        self.todo.clear();
-        self.inflight.clear();
+        self.todo = VecDeque::new();
+        self.inflight = HashMap::new();
+        self.acked = Vec::new();
         for f in &mut self.files {
             f.src = None;
         }
@@ -364,15 +367,18 @@ fn validate_offer(o: &app::FileOffer) -> std::result::Result<Vec<InFile>, &'stat
     if o.files.is_empty() || o.files.len() > MAX_FILES {
         return Err("文件数量不合法");
     }
+    let mut remaining = MAX_CHUNKS;
     o.files
         .iter()
         .map(|f| {
             let hash: [u8; 32] = f.hash.as_slice().try_into().map_err(|_| "文件哈希不合法")?;
-            if f.size > MAX_FILE_SIZE || chunk_count(f.size, o.chunk_size) > MAX_CHUNKS {
+            let chunks = chunk_count(f.size, o.chunk_size);
+            if f.size > MAX_FILE_SIZE || chunks > remaining {
                 return Err("文件过大");
             }
+            remaining -= chunks;
             let name = sanitize(&f.name).ok_or("文件名不合法")?;
-            let n = chunk_count(f.size, o.chunk_size) as usize;
+            let n = chunks as usize;
             Ok(InFile { name, size: f.size, hash, have: vec![false; n], saving: false, saved: false, path: None })
         })
         .collect()
@@ -550,6 +556,7 @@ impl Actor {
             });
         }
         let i = self.files.ins.get(id)?;
+        let paused = i.state == TransferState::Active && !self.peer_up(&i.peer);
         Some(TransferInfo {
             id: *id,
             peer: i.peer,
@@ -559,8 +566,8 @@ impl Actor {
             text: i.text.clone(),
             total: i.p.total,
             done: i.p.done,
-            rate: if i.state == TransferState::Active { i.p.rate as u64 } else { 0 },
-            state: i.state.clone(),
+            rate: if i.state == TransferState::Active && !paused { i.p.rate as u64 } else { 0 },
+            state: if paused { TransferState::Waiting } else { i.state.clone() },
             lan: self.lan_up(&i.peer),
             dir: i.dir.clone(),
             saved: i.saved.clone(),
@@ -589,11 +596,15 @@ impl Actor {
             (None, Some(i)) => &mut i.p,
             (None, None) => return,
         };
-        if !p.due() && !force {
+        if p.reported_end || (!p.due() && !force) {
             return;
         }
+        p.reported_end = finished;
         if let Some(info) = self.transfer_info(&id) {
             self.emit(NodeEvent::Transfer(info)).await;
+        }
+        if finished {
+            self.prune_transfers();
         }
     }
 
@@ -734,7 +745,6 @@ impl Actor {
             self.emit(NodeEvent::SharedText { from: peer, text }).await;
             self.send_app(peer, done_msg(id)).await;
             self.emit_transfer(id, true).await;
-            self.prune_transfers();
             return;
         }
         let files = match validate_offer(&o) {
@@ -772,7 +782,6 @@ impl Actor {
         info!(peer = %peer.short(), files = files.len(), "收到文件传输请求");
         self.files.ins.insert(id, new_in(peer, kind, files, None, o.chunk_size, TransferState::Asking));
         self.emit_transfer(id, true).await;
-        self.prune_transfers();
     }
 
     fn incoming_block(&self, peer: &DeviceId, kind: Kind, largest: u64) -> Option<&'static str> {
@@ -936,7 +945,6 @@ impl Actor {
         o.finish(TransferState::Done);
         info!(peer = %peer.short(), "文件已送达");
         self.emit_transfer(id, true).await;
-        self.prune_transfers();
     }
 
     pub(super) async fn on_file_io(&mut self, ev: FileIn) {
@@ -1043,7 +1051,6 @@ impl Actor {
                         i.finish(TransferState::Done);
                         info!(peer = %peer.short(), files = i.files.len(), "文件已全部收到");
                         self.send_app(peer, done_msg(id)).await;
-                        self.prune_transfers();
                     }
                     Err(e) => {
                         warn!(error = %e, "保存接收的文件失败");
@@ -1215,6 +1222,7 @@ pub(super) fn new_in(
 }
 
 fn open_and_hash(files: Vec<OutgoingFile>, cancel: &AtomicBool) -> std::result::Result<Vec<OutFile>, String> {
+    let mut remaining = MAX_CHUNKS;
     files
         .into_iter()
         .map(|f| {
@@ -1231,6 +1239,11 @@ fn open_and_hash(files: Vec<OutgoingFile>, cancel: &AtomicBool) -> std::result::
                 return Err(format!("{} 不是普通文件", f.name));
             }
             let size = meta.len();
+            let chunks = chunk_count(size, CHUNK);
+            if size > MAX_FILE_SIZE || chunks > remaining {
+                return Err("文件过大".into());
+            }
+            remaining -= chunks;
             let hash = hash_file(&file, size, Some(cancel)).map_err(|e| format!("读取 {} 失败：{e}", f.name))?;
             Ok(OutFile { size, hash, src: Some(Src::File(Arc::new(file))) })
         })
@@ -1308,6 +1321,9 @@ fn spawn_writer(
     tokio::task::spawn_blocking(move || {
         let mut w = Writer { id, dir, open: HashMap::new(), tops: HashMap::new(), saved: HashSet::new() };
         while let Some(job) = rx.blocking_recv() {
+            if rx.is_closed() {
+                break;
+            }
             let ev = match job {
                 Job::Write { file, chunk, offset, data } => {
                     let res = w.write(file, offset, &data).map_err(|e| e.to_string());
@@ -1371,6 +1387,8 @@ impl Writer {
             return Err("文件校验失败（内容与发送方不一致）".into());
         }
         self.open.remove(&file);
+        static SAVE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _save = SAVE.lock().unwrap_or_else(|p| p.into_inner());
         let (dest, top) = self.destination(name);
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent).map_err(|e| format!("无法创建文件夹：{e}"))?;

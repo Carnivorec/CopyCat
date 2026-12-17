@@ -60,7 +60,7 @@ const BATCH_MAX: usize = copycat_proto::frame::MAX_DATA_FRAME - 1024;
 const PROBE_AFTER: Duration = Duration::from_secs(3);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const RESUME_RESYNC: Duration = Duration::from_secs(30);
-const RESUME_RECONNECT: Duration = Duration::from_secs(5 * 60);
+const RESUME_RECONNECT: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum PairVia {

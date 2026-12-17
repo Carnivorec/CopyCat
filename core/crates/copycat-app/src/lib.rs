@@ -4,7 +4,6 @@ pub mod settings;
 pub mod shots;
 pub mod transfer;
 
-use std::collections::HashSet;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -127,7 +126,7 @@ struct Inner<H> {
     settings: Mutex<Settings>,
     paused: AtomicBool,
     members: Mutex<Vec<DeviceRecord>>,
-    finished: Mutex<HashSet<TransferId>>,
+    group_change: tokio::sync::Mutex<()>,
     pause_gen: std::sync::atomic::AtomicU64,
     last_shot: Mutex<Option<([u8; 32], Instant)>>,
     last_copy: Mutex<Option<([u8; 32], Instant)>>,
@@ -167,7 +166,7 @@ impl<H: Host> Service<H> {
             settings: Mutex::new(settings),
             paused: AtomicBool::new(false),
             members: Mutex::new(Vec::new()),
-            finished: Mutex::new(HashSet::new()),
+            group_change: tokio::sync::Mutex::new(()),
             pause_gen: std::sync::atomic::AtomicU64::new(0),
             last_shot: Mutex::new(None),
             last_copy: Mutex::new(None),
@@ -236,6 +235,14 @@ impl<H: Host> Service<H> {
         Store::open(self.0.data_dir.join("copycat.db"), &key).map_err(|e| format!("打开本地数据失败：{e}"))
     }
 
+    fn uninitialized_store(&self) -> Res<Store> {
+        let store = self.open_store()?;
+        if store.load_identity().map_err(|e| format!("读取本机身份失败：{e}"))?.is_some() {
+            return Err(CoreError::AlreadyInitialized.to_string());
+        }
+        Ok(store)
+    }
+
     fn wipe_store(&self) {
         for f in ["copycat.db", "copycat.db-wal", "copycat.db-shm"] {
             let _ = std::fs::remove_file(self.0.data_dir.join(f));
@@ -243,6 +250,7 @@ impl<H: Host> Service<H> {
     }
 
     pub async fn leave_group(&self) -> Res<LeaveResult> {
+        let _change = self.0.group_change.lock().await;
         let mut slot = self.0.node.lock().await;
         let node = slot.as_ref().ok_or("本机还没有加入设备组")?;
         self.0.leaving.store(true, Ordering::Relaxed);
@@ -258,7 +266,7 @@ impl<H: Host> Service<H> {
         }
         drop(slot);
         self.0.members.lock().unwrap_or_else(|p| p.into_inner()).clear();
-        self.0.finished.lock().unwrap_or_else(|p| p.into_inner()).clear();
+        *self.0.last_copy.lock().unwrap_or_else(|p| p.into_inner()) = None;
         self.0.leaving.store(false, Ordering::Relaxed);
         for f in ["copycat.db", "copycat.db-wal", "copycat.db-shm"] {
             match std::fs::remove_file(self.0.data_dir.join(f)) {
@@ -276,8 +284,12 @@ impl<H: Host> Service<H> {
     }
 
     pub async fn start(&self) -> Res<bool> {
+        let _change = self.0.group_change.lock().await;
+        if self.0.node.lock().await.is_some() {
+            return Ok(true);
+        }
         let store = self.open_store()?;
-        if !matches!(store.load_identity(), Ok(Some(_))) {
+        if store.load_identity().map_err(|e| format!("读取本机身份失败：{e}"))?.is_none() {
             return Ok(false);
         }
         let (node, events) = Node::open(store, self.node_config()).await.map_err(|e| format!("启动节点失败：{e}"))?;
@@ -381,7 +393,6 @@ impl<H: Host> Service<H> {
             && t.state != TransferState::Cancelled
             && (t.outgoing || t.text.is_none())
             && !(t.outgoing && t.kind == TransferKind::Screenshot)
-            && self.0.finished.lock().unwrap_or_else(|p| p.into_inner()).insert(t.id)
         {
             self.0.host.transfer_finished(&dto);
         }
@@ -513,10 +524,11 @@ impl<H: Host> Service<H> {
     }
 
     pub async fn create_group(&self, name: &str) -> Res<()> {
+        let _change = self.0.group_change.try_lock().map_err(|_| "正在更改设备组")?;
+        let store = self.uninitialized_store()?;
         let mut s = self.settings();
         s.device_name = name.trim().to_owned();
         self.store_settings(s)?;
-        let store = self.open_store()?;
         match Node::create_group(store, self.node_config()).await {
             Ok((node, events)) => {
                 self.attach(node, events).await;
@@ -532,11 +544,12 @@ impl<H: Host> Service<H> {
     pub async fn join_group(&self, uri: &str, name: &str) -> Res<()> {
         let uri = uri.trim();
         copycat_crypto::pairing::PairingInvite::parse_uri(uri).map_err(|_| "这不是有效的 CopyCat 配对码".to_owned())?;
+        let _change = self.0.group_change.try_lock().map_err(|_| "正在更改设备组")?;
+        let store = self.uninitialized_store()?;
         let mut s = self.settings();
         s.device_name = name.trim().to_owned();
         self.store_settings(s)?;
 
-        let store = self.open_store()?;
         let me = self.clone();
         let res =
             Node::join(store, self.node_config(), uri, move |sas| me.0.host.emit(UiEvent::JoinSas(sas.to_owned())))
@@ -940,7 +953,7 @@ mod tests {
             Platform::Android
         }
         fn default_settings(&self) -> Settings {
-            Settings { device_name: "手机".into(), ..Settings::default() }
+            Settings { device_name: "手机".into(), lan_enabled: false, ..Settings::default() }
         }
         fn master_key(&self, _: &Path) -> Res<[u8; 32]> {
             Ok([7; 32])
@@ -954,6 +967,21 @@ mod tests {
         }
         fn open_url(&self, _: &str) {}
         fn transfer_finished(&self, _: &TransferDto) {}
+    }
+
+    #[tokio::test]
+    async fn repeated_setup_preserves_existing_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let svc = Service::new(TestHost, dir.path().to_path_buf()).unwrap();
+        svc.create_group("手机").await.unwrap();
+        let original = svc.node().await.unwrap().id();
+        assert!(svc.create_group("重复创建").await.is_err());
+        svc.shutdown().await;
+        assert!(svc.create_group("恢复期间").await.is_err());
+        assert!(svc.start().await.unwrap());
+        assert_eq!(svc.node().await.unwrap().id(), original);
+        assert_eq!(svc.settings().device_name, "手机");
+        svc.shutdown().await;
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

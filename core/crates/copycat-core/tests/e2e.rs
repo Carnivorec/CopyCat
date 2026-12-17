@@ -602,6 +602,8 @@ async fn transfer_resumes_after_disconnect() {
 
     a.set_relay_enabled(false).await;
     wait_transfer(&mut ra, "A 转入等待", WAIT, |t| t.id == id && t.state == TransferState::Waiting).await;
+    wait_transfer(&mut rb, "B 暂停接收", WAIT, |t| t.id == id && t.state == TransferState::Waiting && t.rate == 0)
+        .await;
     a.set_relay_enabled(true).await;
 
     let done = wait_transfer(&mut rb, "B 接收完成", Duration::from_secs(60), |t| {
