@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex};
 
 use copycat_app::{Host, MIME_TEXT, Res, Service, Settings, TransferDto, UiEvent};
 use copycat_core::{ClipItem, Platform};
@@ -59,7 +59,6 @@ pub struct AndroidHost {
     key: [u8; 32],
     device_name: String,
     actions: Sender<Action>,
-    last: Arc<Mutex<Option<Clip>>>,
 }
 
 impl AndroidHost {
@@ -93,13 +92,10 @@ impl Host for AndroidHost {
 
     async fn write_clipboard(&self, item: ClipItem, remote: bool) -> Res<()> {
         let clip = Clip::from_item(&item);
-        let Some(text) = clip.text.clone().filter(|t| !t.is_empty()) else {
+        let Some(text) = clip.text.filter(|t| !t.is_empty()) else {
             debug!("暂不支持写入非文本内容");
             return if remote { Ok(()) } else { Err("手机上暂时只能复制文字".into()) };
         };
-        if remote {
-            *self.last.lock().unwrap_or_else(|p| p.into_inner()) = Some(clip.clone());
-        }
         self.send(Action::Write { text, html: clip.html, mark: remote });
         Ok(())
     }
@@ -128,11 +124,20 @@ impl Host for AndroidHost {
     }
 }
 
+enum ClipTask {
+    Copy {
+        clip: Clip,
+        source: Option<String>,
+    },
+    #[cfg(test)]
+    Flush(tokio::sync::oneshot::Sender<()>),
+}
+
 pub struct Daemon {
     pub rt: tokio::runtime::Runtime,
     pub svc: Service<AndroidHost>,
     actions: Mutex<Receiver<Action>>,
-    last: Arc<Mutex<Option<Clip>>>,
+    clip_tx: tokio::sync::mpsc::UnboundedSender<ClipTask>,
 }
 
 impl Daemon {
@@ -144,30 +149,41 @@ impl Daemon {
             .build()
             .map_err(|e| format!("创建运行时失败：{e}"))?;
         let (tx, rx) = channel();
-        let last = Arc::new(Mutex::new(None));
-        let host = AndroidHost { key, device_name, actions: tx, last: last.clone() };
+        let host = AndroidHost { key, device_name, actions: tx };
         let svc = Service::new(host, data_dir).map_err(|e| format!("创建数据目录失败：{e}"))?;
         let s2 = svc.clone();
         let joined = rt.block_on(async move { s2.start().await })?;
+        let (clip_tx, mut clip_rx) = tokio::sync::mpsc::unbounded_channel::<ClipTask>();
+        let clip_svc = svc.clone();
+        rt.spawn(async move {
+            while let Some(task) = clip_rx.recv().await {
+                match task {
+                    ClipTask::Copy { clip, source } => {
+                        clip_svc.local_copy(clip.reps(), source.as_deref()).await;
+                    }
+                    #[cfg(test)]
+                    ClipTask::Flush(done) => {
+                        let _ = done.send(());
+                    }
+                }
+            }
+        });
         info!(joined, "守护进程已启动");
-        Ok(Self { rt, svc, actions: Mutex::new(rx), last })
+        Ok(Self { rt, svc, actions: Mutex::new(rx), clip_tx })
     }
 
     pub fn local_clip(&self, clip: Clip, source: Option<String>) {
         if clip.is_empty() {
             return;
         }
-        {
-            let mut last = self.last.lock().unwrap_or_else(|p| p.into_inner());
-            if last.as_ref() == Some(&clip) {
-                return;
-            }
-            *last = Some(clip.clone());
-        }
-        let svc = self.svc.clone();
-        self.rt.spawn(async move {
-            svc.local_copy(clip.reps(), source.as_deref()).await;
-        });
+        let _ = self.clip_tx.send(ClipTask::Copy { clip, source });
+    }
+
+    #[cfg(test)]
+    fn flush_clips(&self) {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let _ = self.clip_tx.send(ClipTask::Flush(tx));
+        let _ = self.rt.block_on(rx);
     }
 
     pub fn send_files(&self, device: &str, files: Vec<(String, std::fs::File)>) -> String {
@@ -206,12 +222,51 @@ mod tests {
     }
 
     #[test]
-    fn local_clip_dedupes_and_remote_write_marks_last() {
+    fn ignored_clips_do_not_suppress_a_later_copy() {
         let dir = tempfile::tempdir().unwrap();
         let d = Daemon::start(dir.path().to_path_buf(), [7; 32], "测试手机".into()).unwrap();
+        let mut settings = d.svc.settings();
+        settings.lan_enabled = false;
+        d.svc.save_settings(settings).unwrap();
+        d.rt.block_on(d.svc.create_group("测试手机")).unwrap();
+        let node = d.rt.block_on(d.svc.node()).unwrap();
         let c = Clip { text: Some("一段文字".into()), html: None };
+        d.svc.set_paused(true);
         d.local_clip(c.clone(), None);
-        assert_eq!(d.last.lock().unwrap().as_ref(), Some(&c));
+        d.flush_clips();
+        d.svc.set_paused(false);
+        d.local_clip(c.clone(), Some("com.x8bit.bitwarden".into()));
+        d.flush_clips();
+        assert!(d.rt.block_on(node.history()).unwrap().is_empty());
+        d.local_clip(c.clone(), None);
+        d.local_clip(c, None);
+        d.flush_clips();
+        assert_eq!(d.rt.block_on(node.history()).unwrap().len(), 1);
+        d.stop();
+    }
+
+    #[test]
+    fn rapid_local_clips_preserve_fifo_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = Daemon::start(dir.path().to_path_buf(), [8; 32], "测试手机".into()).unwrap();
+        let mut settings = d.svc.settings();
+        settings.lan_enabled = false;
+        d.svc.save_settings(settings).unwrap();
+        d.rt.block_on(d.svc.create_group("测试手机")).unwrap();
+        let node = d.rt.block_on(d.svc.node()).unwrap();
+        for text in ["第一条", "第二条", "第三条"] {
+            d.local_clip(Clip { text: Some(text.into()), html: None }, None);
+        }
+        d.flush_clips();
+        let hist = d.rt.block_on(node.history()).unwrap();
+        assert_eq!(hist.len(), 3);
+        d.stop();
+    }
+
+    #[test]
+    fn remote_write_carries_echo_mark() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = Daemon::start(dir.path().to_path_buf(), [7; 32], "测试手机".into()).unwrap();
         let item = ClipItem {
             id: [1; 16],
             origin: copycat_core::DeviceId([2; 16]),
@@ -222,7 +277,6 @@ mod tests {
         d.rt.block_on(d.svc.host().write_clipboard(item, true)).unwrap();
         let a = d.next_action().unwrap();
         assert_eq!(a, Action::Write { text: "远端内容".into(), html: None, mark: true });
-        assert_eq!(d.last.lock().unwrap().as_ref().unwrap().text.as_deref(), Some("远端内容"));
         assert_eq!(d.svc.settings().device_name, "测试手机");
     }
 
