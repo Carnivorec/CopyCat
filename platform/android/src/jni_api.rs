@@ -43,11 +43,7 @@ pub extern "system" fn Java_app_copycat_daemon_Native_start<'l>(
         }
         let d = Daemon::start(PathBuf::from(&dir), key, name)?;
         #[cfg(any(target_os = "android", target_os = "linux"))]
-        {
-            crate::netlink::spawn(d.svc.clone(), d.rt.handle().clone());
-            crate::resume::spawn(d.svc.clone(), d.rt.handle().clone());
-            crate::attach::spawn(d.svc.clone(), PathBuf::from(&dir));
-        }
+        crate::attach::spawn(d.svc.clone(), PathBuf::from(&dir));
         DAEMON.set(d).map_err(|_| "守护进程已经启动".to_owned())
     }))
     .unwrap_or_else(|_| Err("启动时发生内部错误".into()));
@@ -110,7 +106,8 @@ pub extern "system" fn Java_app_copycat_daemon_Native_sendFiles<'l>(
         let mut out = Vec::with_capacity(n);
         for (i, f) in files.into_iter().enumerate() {
             let obj = env.get_object_array_element(&names, i as i32).map_err(|_| "参数无效")?;
-            let name = opt_string(&mut env, &JString::from(obj)).ok_or("缺少文件名")?;
+            let name = env.auto_local(JString::from(obj));
+            let name = opt_string(&mut env, &name).ok_or("缺少文件名")?;
             out.push((name, f.ok_or("文件无法打开")?));
         }
         let d = DAEMON.get().ok_or("守护进程尚未启动")?;

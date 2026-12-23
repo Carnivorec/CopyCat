@@ -3,10 +3,6 @@ mod attach;
 pub mod daemon;
 pub mod ipc;
 mod jni_api;
-#[cfg(any(target_os = "android", target_os = "linux"))]
-mod netlink;
-#[cfg(any(target_os = "android", target_os = "linux"))]
-mod resume;
 
 fn init_logging() {
     let _ = tracing_subscriber::fmt()

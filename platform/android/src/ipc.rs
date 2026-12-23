@@ -47,6 +47,9 @@ enum Request {
         settings: Settings,
     },
     NetworkChanged,
+    Resumed {
+        slept_ms: u64,
+    },
     DaemonInfo,
     ShareText {
         device: String,
@@ -101,6 +104,10 @@ async fn dispatch<H: Host>(svc: &Service<H>, r: Request) -> Res<Value> {
         Request::SaveSettings { settings } => to_value(svc.save_settings(settings)),
         Request::NetworkChanged => {
             svc.network_changed().await;
+            Ok(Value::Null)
+        }
+        Request::Resumed { slept_ms } => {
+            svc.resumed(std::time::Duration::from_millis(slept_ms)).await;
             Ok(Value::Null)
         }
         Request::ShareText { device, text } => to_value(svc.share_text(&device, &text).await),

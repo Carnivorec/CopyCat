@@ -1,6 +1,6 @@
 [package]
 name = "copycat-android"
-description = "CopyCat 安卓守护进程的原生部分：业务层、界面命令分发、网络变化监听（经 JNI 供 app_process 中的 Java 层调用）"
+description = "CopyCat 安卓守护进程的原生部分：业务层、命令分发（经 JNI 供 app_process 中的 Java 层调用）"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -21,7 +21,6 @@ tracing-subscriber.workspace = true
 jni = "0.21"
 
 [target.'cfg(any(target_os = "android", target_os = "linux"))'.dependencies]
-netlink-sys = "0.9"
 inotify = { version = "0.11", default-features = false }
 libc = "0.2"
 

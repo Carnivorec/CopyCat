@@ -3,6 +3,7 @@ package app.copycat.daemon
 import android.os.Build
 import android.os.Looper
 import org.json.JSONObject
+import java.io.DataInputStream
 import java.io.File
 import kotlin.concurrent.thread
 import kotlin.system.exitProcess
@@ -19,15 +20,19 @@ object Daemon {
         @Suppress("DEPRECATION")
         Looper.prepareMainLooper()
 
-        val key = System.`in`.readNBytes(32)
-        System.`in`.close()
-        if (key.size != 32) {
+        val key = ByteArray(32)
+        try {
+            DataInputStream(System.`in`).use { it.readFully(key) }
+        } catch (e: java.io.IOException) {
             Dlog.p("未收到主密钥")
             exitProcess(2)
         }
         System.load("$libDir/libcopycat.so")
-        val err = Native.start(dataDir, key, deviceName())
-        key.fill(0)
+        val err = try {
+            Native.start(dataDir, key, deviceName())
+        } finally {
+            key.fill(0)
+        }
         if (err != null) {
             Dlog.p("启动失败: $err")
             exitProcess(1)
@@ -37,6 +42,7 @@ object Daemon {
         val ipc = IpcBinder(uid.toInt(), dataDir)
         val clipboard = Clipboard { text, html, source -> Native.localClip(text, html, source) }
         clipboard.listen()
+        NetworkMonitor().start()
         Runtime.getRuntime().addShutdownHook(Thread { Native.stop() })
 
         thread(name = "actions") {
@@ -56,12 +62,12 @@ object Daemon {
                         "exit" -> break
                     }
                 } catch (e: Throwable) {
-                    Dlog.p("处理动作失败: $e")
+                    Dlog.p("处理动作失败: ${e.javaClass.simpleName}")
                 }
             }
             exitProcess(0)
         }
-        ipc.attachToApp()
+        thread(name = "attach-app") { ipc.attachToApp() }
         Dlog.p("守护进程已就绪 pid=${android.os.Process.myPid()}")
         Looper.loop()
     }
@@ -69,7 +75,7 @@ object Daemon {
     private fun deviceName(): String {
         val fromSettings = try {
             Runtime.getRuntime().exec(arrayOf("settings", "get", "global", "device_name"))
-                .inputStream.bufferedReader().readText().trim()
+                .inputStream.bufferedReader().use { it.readText().trim() }
         } catch (e: Throwable) {
             ""
         }
