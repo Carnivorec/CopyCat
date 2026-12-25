@@ -6,12 +6,15 @@ import android.os.IBinder
 import android.os.Parcel
 import app.copycat.daemon.Protocol
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -28,28 +31,33 @@ object DaemonClient {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             if (code != Protocol.TX_EVENT) return super.onTransact(code, data, reply, flags)
             data.enforceInterface(Protocol.CALLBACK_DESCRIPTOR)
-            data.readString()?.let { runCatching { _events.tryEmit(JSONObject(it)) } }
+            runCatching { _events.tryEmit(JSONObject(Protocol.readJson(data))) }
             return true
         }
     }
 
+    @Synchronized
     fun onAttached(b: IBinder) {
+        if (binder.value == b && b.isBinderAlive) return
+        val death = IBinder.DeathRecipient { binder.compareAndSet(b, null) }
         try {
-            b.linkToDeath({ binder.compareAndSet(b, null) }, 0)
+            b.linkToDeath(death, 0)
             val p = Parcel.obtain()
             val r = Parcel.obtain()
             try {
                 p.writeInterfaceToken(Protocol.DESCRIPTOR)
                 p.writeStrongBinder(callback)
-                b.transact(Protocol.TX_SUBSCRIBE, p, r, 0)
+                check(b.transact(Protocol.TX_SUBSCRIBE, p, r, 0))
                 r.readException()
             } finally {
                 p.recycle()
                 r.recycle()
             }
             binder.value = b
+            if (!b.isBinderAlive) binder.compareAndSet(b, null)
         } catch (e: Exception) {
-            binder.value = null
+            runCatching { b.unlinkToDeath(death, 0) }
+            binder.compareAndSet(b, null)
         }
     }
 
@@ -59,7 +67,19 @@ object DaemonClient {
         data class Failed(val reason: String) : Ensure
     }
 
-    suspend fun ensure(ctx: Context): Ensure {
+    private val starting = Mutex()
+
+    suspend fun ensure(ctx: Context): Ensure = starting.withLock {
+        try {
+            attach(ctx)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Ensure.Failed(e.message ?: "安装启动脚本失败")
+        }
+    }
+
+    private suspend fun attach(ctx: Context): Ensure {
         if (binder.value?.isBinderAlive == true) return Ensure.Ok
         if (!Root.available()) return Ensure.NoRoot
         val script = File(ctx.filesDir, "copycatd.sh")
@@ -84,10 +104,10 @@ object DaemonClient {
         val r = Parcel.obtain()
         val resp = try {
             p.writeInterfaceToken(Protocol.DESCRIPTOR)
-            p.writeString(req.toString())
-            b.transact(Protocol.TX_REQUEST, p, r, 0)
+            Protocol.writeJson(p, req.toString())
+            check(b.transact(Protocol.TX_REQUEST, p, r, 0))
             r.readException()
-            r.readString() ?: "{}"
+            Protocol.readJson(r)
         } catch (e: Exception) {
             throw DaemonException("与守护进程通信失败：${e.message}")
         } finally {
@@ -117,7 +137,6 @@ object DaemonClient {
         } finally {
             p.recycle()
             r.recycle()
-            files.forEach { runCatching { it.second.close() } }
         }
         val j = JSONObject(resp)
         if (j.has("err")) throw DaemonException(j.getString("err"))

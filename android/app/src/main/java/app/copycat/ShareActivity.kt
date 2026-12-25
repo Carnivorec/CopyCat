@@ -11,11 +11,13 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableStateOf
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
 import app.copycat.ui.ShareSheet
 import app.copycat.ui.ShareState
 import app.copycat.ui.names
 import app.copycat.ui.overLimit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -39,7 +41,19 @@ class ShareActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val bars = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
-        val payload = parse(intent)
+        lifecycleScope.launch {
+            val payload = withContext(Dispatchers.IO) {
+                try {
+                    parse(intent)
+                } catch (e: RuntimeException) {
+                    null
+                }
+            }
+            showShare(payload, allowAutoSend = savedInstanceState == null)
+        }
+    }
+
+    private suspend fun showShare(payload: Payload?, allowAutoSend: Boolean) {
         if (payload == null) {
             Toast.makeText(this, "没有可以发送的内容", Toast.LENGTH_SHORT).show()
             finish()
@@ -48,10 +62,10 @@ class ShareActivity : ComponentActivity() {
         setContent {
             ShareSheet(payload, state.value, onSend = { send(payload, it) }, onClose = ::finish)
         }
-        lifecycleScope.launch { load(payload) }
+        load(payload, allowAutoSend)
     }
 
-    private suspend fun load(payload: Payload) {
+    private suspend fun load(payload: Payload, allowAutoSend: Boolean) {
         val ensured = DaemonClient.ensure(this)
         if (ensured !is DaemonClient.Ensure.Ok) {
             state.value = ShareState.Error(
@@ -73,7 +87,9 @@ class ShareActivity : ComponentActivity() {
         val ready = ShareState.Pick(ov)
         state.value = ready
         val only = ov.others.singleOrNull()
-        if (only != null && only.online && !ready.needsConfirm(payload, only) && !overLimit(payload, only)) send(payload, listOf(only))
+        if (allowAutoSend && only != null && only.online && !ready.needsConfirm(payload, only) && !overLimit(payload, only)) {
+            send(payload, listOf(only))
+        }
     }
 
     private fun send(payload: Payload, targets: List<Device>) {
@@ -92,6 +108,8 @@ class ShareActivity : ComponentActivity() {
                 try {
                     sendTo(payload, t)
                     ok += t
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     failed += t
                     val msg = e.message ?: "发送失败"
@@ -113,17 +131,15 @@ class ShareActivity : ComponentActivity() {
         when (payload) {
             is Payload.Text -> DaemonClient.request("shareText", "device" to target.id, "text" to payload.text)
             is Payload.Files -> {
-                val fds = withContext(Dispatchers.IO) {
+                withContext(Dispatchers.IO) {
                     val opened = mutableListOf<Pair<String, android.os.ParcelFileDescriptor>>()
                     try {
                         for (item in payload.items) opened += item.name to open(item)
-                    } catch (e: Exception) {
+                        DaemonClient.sendFiles(target.id, opened)
+                    } finally {
                         opened.forEach { runCatching { it.second.close() } }
-                        throw e
                     }
-                    opened
                 }
-                DaemonClient.sendFiles(target.id, fds)
             }
         }
     }
@@ -139,14 +155,15 @@ class ShareActivity : ComponentActivity() {
     private fun parse(intent: Intent?): Payload? {
         intent ?: return null
         val uris = when (intent.action) {
-            Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java))
-            Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
             else -> return null
         }
+        if (uris.any { it.scheme != "content" || it.authority?.substringAfterLast('@') == FilesProvider.AUTHORITY }) return null
         if (uris.isNotEmpty()) return Payload.Files(uris.mapIndexed { i, u -> describe(u, i) })
         val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()
             ?: intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim()
-        return text?.takeIf { it.isNotEmpty() }?.let { Payload.Text(it.take(200_000)) }
+        return text?.takeIf { it.isNotEmpty() }?.let { Payload.Text(it) }
     }
 
     private fun describe(uri: Uri, index: Int): Payload.Item {

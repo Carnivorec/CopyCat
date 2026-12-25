@@ -36,16 +36,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val toasts = _toasts.asSharedFlow()
 
     private var refreshJob: Job? = null
+    private var refreshPending = false
 
     init {
         connect()
         viewModelScope.launch { DaemonClient.events.collect(::onEvent) }
         viewModelScope.launch {
             DaemonClient.connected.collect { b ->
-                if (b == null && phase.value == Phase.Ready) {
+                if (phase.value != Phase.Ready) return@collect
+                if (b == null) {
                     phase.value = Phase.Checking
                     val back = withTimeoutOrNull(8_000) { DaemonClient.connected.first { it != null } }
-                    if (back == null) connect() else onReady()
+                    if (phase.value == Phase.Checking) {
+                        if (back == null) connect() else onReady()
+                    }
+                } else {
+                    refresh()
                 }
             }
         }
@@ -74,10 +80,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refresh() {
-        refreshJob?.cancel()
+        if (phase.value != Phase.Ready) return
+        refreshPending = true
+        if (refreshJob?.isActive == true) return
         refreshJob = viewModelScope.launch {
-            delay(40)
-            runCatching { Parse.overview(DaemonClient.request("overview") as JSONObject) }.onSuccess { overview.value = it }
+            while (refreshPending) {
+                delay(40)
+                refreshPending = false
+                runCatching { Parse.overview(DaemonClient.request("overview") as JSONObject) }
+                    .onSuccess { overview.value = it }
+            }
         }
     }
 
@@ -93,6 +105,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             "join-sas" -> joinSas.value = e.getString("data")
             "speed" -> runCatching { Parse.speed(e.getJSONObject("data")) }.onSuccess { s -> speeds.value = speeds.value + (s.target to s) }
             "transfer" -> runCatching { Parse.transfer(e.getJSONObject("data")) }.onSuccess { t ->
+                if (!t.running) refresh()
                 overview.value = overview.value?.let { ov ->
                     val list = if (ov.transfers.any { it.id == t.id }) ov.transfers.map { if (it.id == t.id) t else it } else listOf(t) + ov.transfers
                     ov.copy(transfers = list)
@@ -186,6 +199,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun wipe() = viewModelScope.launch {
         phase.value = Phase.Wiping
+        refreshJob?.cancel()
+        refreshPending = false
         overview.value = null
         pair.value = null
         joinSas.value = null

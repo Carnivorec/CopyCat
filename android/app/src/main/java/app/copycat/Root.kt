@@ -10,12 +10,12 @@ object Root {
     suspend fun run(cmd: String, timeoutSec: Long = 20): Result = withContext(Dispatchers.IO) {
         try {
             val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
-            val out = p.inputStream.bufferedReader().readText()
             if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) {
-                p.destroy()
+                p.destroyForcibly()
+                p.inputStream.close()
                 Result(-1, "执行超时")
             } else {
-                Result(p.exitValue(), out.trim())
+                Result(p.exitValue(), p.inputStream.bufferedReader().use { it.readText().trim() })
             }
         } catch (e: Exception) {
             Result(-1, e.message ?: "无法执行 su")

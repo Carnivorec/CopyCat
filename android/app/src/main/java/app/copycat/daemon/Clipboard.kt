@@ -88,7 +88,7 @@ class Clipboard(private val onLocal: (text: String?, html: String?, source: Stri
             val source = try { call("getPrimaryClipSource") as String? } catch (e: Throwable) { null }
             onLocal(text, html, source)
         } catch (e: Throwable) {
-            Dlog.p("读取剪贴板失败: ${e.cause ?: e}")
+            Dlog.p("读取剪贴板失败: ${(e.cause ?: e).javaClass.simpleName}")
         }
     }
 
@@ -99,7 +99,7 @@ class Clipboard(private val onLocal: (text: String?, html: String?, source: Stri
                 if (mark) clip.description.extras = PersistableBundle().apply { putBoolean(Protocol.CLIP_MARK, true) }
                 call("setPrimaryClip", clip)
             } catch (e: Throwable) {
-                Dlog.p("写入剪贴板失败: ${e.cause ?: e}")
+                Dlog.p("写入剪贴板失败: ${(e.cause ?: e).javaClass.simpleName}")
             }
         }
     }

@@ -6,6 +6,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -34,7 +35,9 @@ class NotifyService : Service() {
         if (intent?.getBooleanExtra(Protocol.EXTRA_PROGRESS, false) == true && json != null) update(json) else finished(json)
         if (fgId == null) {
             runCatching {
-                startForeground(PLACEHOLDER_ID, placeholder(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
+                val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
+                    else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                startForeground(PLACEHOLDER_ID, placeholder(), type)
                 stopForeground(STOP_FOREGROUND_REMOVE)
             }
             stopSelf(startId)

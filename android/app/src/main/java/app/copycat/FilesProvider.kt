@@ -48,8 +48,8 @@ class FilesProvider : ContentProvider() {
         try {
             withTimeout(15_000) {
                 if (DaemonClient.ensure(ctx) !is DaemonClient.Ensure.Ok) throw FileNotFoundException("守护进程未运行")
-                DaemonClient.openFile(path)
             }
+            DaemonClient.openFile(path)
         } catch (e: FileNotFoundException) {
             throw e
         } catch (e: Exception) {
@@ -62,7 +62,7 @@ class FilesProvider : ContentProvider() {
     override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) = 0
 
     companion object {
-        private const val AUTHORITY = "app.copycat.files"
+        internal const val AUTHORITY = "app.copycat.files"
 
         fun uriOf(path: String): Uri = Uri.Builder().scheme("content").authority(AUTHORITY).appendPath("f").appendPath(path).build()
 

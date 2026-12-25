@@ -3,6 +3,8 @@ package app.copycat.daemon
 import android.content.AttributionSource
 import android.os.Binder
 import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
@@ -12,9 +14,11 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 
 class IpcBinder(private val uiUid: Int, private val dataDir: String) : Binder() {
     private val callbacks = CopyOnWriteArrayList<IBinder>()
+    private val notifications = Handler(HandlerThread("notifications").apply { start() }.looper)
 
     init {
         attachInterface(null, Protocol.DESCRIPTOR)
@@ -30,16 +34,15 @@ class IpcBinder(private val uiUid: Int, private val dataDir: String) : Binder() 
         when (code) {
             Protocol.TX_REQUEST -> {
                 data.enforceInterface(Protocol.DESCRIPTOR)
-                val req = data.readString() ?: "{}"
+                val req = Protocol.readJson(data)
                 val resp = Native.request(req)
                 reply?.writeNoException()
-                reply?.writeString(resp)
+                if (reply != null) Protocol.writeJson(reply, resp)
             }
             Protocol.TX_SUBSCRIBE -> {
                 data.enforceInterface(Protocol.DESCRIPTOR)
                 val cb = data.readStrongBinder()
-                if (cb != null) {
-                    callbacks.add(cb)
+                if (cb != null && callbacks.addIfAbsent(cb)) {
                     try {
                         cb.linkToDeath({ callbacks.remove(cb) }, 0)
                     } catch (e: Throwable) {
@@ -68,9 +71,16 @@ class IpcBinder(private val uiUid: Int, private val dataDir: String) : Binder() 
             Protocol.TX_SEND_FILES -> {
                 data.enforceInterface(Protocol.DESCRIPTOR)
                 val device = data.readString() ?: ""
-                val n = data.readInt().coerceIn(0, 10_000)
+                val n = data.readInt()
+                require(n in 1..10_000) { "文件数量不合适" }
                 val names = Array(n) { data.readString() ?: "未命名" }
-                val fds = IntArray(n) { regularFd(data.readFileDescriptor()) }
+                val fds = IntArray(n) { -1 }
+                try {
+                    for (i in fds.indices) fds[i] = regularFd(data.readFileDescriptor())
+                } catch (e: Exception) {
+                    for (fd in fds) if (fd >= 0) ParcelFileDescriptor.adoptFd(fd).close()
+                    throw e
+                }
                 val resp = Native.sendFiles(device, names, fds)
                 reply?.writeNoException()
                 reply?.writeString(resp)
@@ -82,12 +92,25 @@ class IpcBinder(private val uiUid: Int, private val dataDir: String) : Binder() 
 
     private fun regularFd(pfd: ParcelFileDescriptor?): Int {
         pfd ?: return -1
-        if (pfd.statSize >= 0) return pfd.detachFd()
         return try {
+            if (pfd.statSize >= 0) return pfd.detachFd()
             val dir = File(dataDir, "spool").apply { mkdirs() }
             val tmp = File.createTempFile("share", ".tmp", dir)
             try {
-                ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input -> FileOutputStream(tmp).use { input.copyTo(it) } }
+                ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
+                    FileOutputStream(tmp).use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        var total = 0L
+                        val maxSpoolBytes = 512L * 1024 * 1024
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            total += n
+                            if (total > maxSpoolBytes) throw java.io.IOException("分享的流超过 512 MB 上限")
+                            out.write(buf, 0, n)
+                        }
+                    }
+                }
                 ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY).detachFd()
             } finally {
                 tmp.delete()
@@ -95,6 +118,8 @@ class IpcBinder(private val uiUid: Int, private val dataDir: String) : Binder() 
         } catch (e: Throwable) {
             Dlog.p("读取分享的内容失败: $e")
             -1
+        } finally {
+            runCatching { pfd.close() }
         }
     }
 
@@ -114,10 +139,10 @@ class IpcBinder(private val uiUid: Int, private val dataDir: String) : Binder() 
             val p = Parcel.obtain()
             try {
                 p.writeInterfaceToken(Protocol.CALLBACK_DESCRIPTOR)
-                p.writeString(json)
+                Protocol.writeJson(p, json)
                 cb.transact(Protocol.TX_EVENT, p, null, FLAG_ONEWAY)
             } catch (e: Throwable) {
-                callbacks.remove(cb)
+                if (!cb.isBinderAlive) callbacks.remove(cb)
             } finally {
                 p.recycle()
             }
@@ -126,8 +151,9 @@ class IpcBinder(private val uiUid: Int, private val dataDir: String) : Binder() 
 
     fun attachToApp(): Boolean = callApp(Protocol.METHOD_ATTACH, Bundle().apply { putBinder(Protocol.EXTRA_BINDER, this@IpcBinder) })
 
-    fun notifyTransfer(json: String): Boolean =
+    fun notifyTransfer(json: String) = notifications.post {
         startNotifyService(json) || callApp(Protocol.METHOD_TRANSFER, Bundle().apply { putString(Protocol.EXTRA_JSON, json) })
+    }
 
     private val progressAt = HashMap<String, Long>()
 
@@ -137,8 +163,10 @@ class IpcBinder(private val uiUid: Int, private val dataDir: String) : Binder() 
         val t = ev.getJSONObject("data")
         val id = t.getString("id")
         if (t.getString("state") !in RUNNING) {
-            if (progressAt.remove(id) != null) callApp(Protocol.METHOD_PROGRESS, Bundle().apply { putString(Protocol.EXTRA_JSON, t.toString()) })
-            restarted.remove(id)
+            if (progressAt.remove(id) != null) notifications.post {
+                callApp(Protocol.METHOD_PROGRESS, Bundle().apply { putString(Protocol.EXTRA_JSON, t.toString()) })
+                restarted.remove(id)
+            }
             return
         }
         if (t.optString("kind") == "screenshot" || !t.isNull("text")) return
@@ -146,7 +174,7 @@ class IpcBinder(private val uiUid: Int, private val dataDir: String) : Binder() 
         val last = progressAt[id]
         if (last != null && now - last < 1000) return
         progressAt[id] = now
-        sendProgress(id, t.toString(), first = last == null)
+        notifications.post { sendProgress(id, t.toString(), first = last == null) }
     }
 
     private val restarted = HashSet<String>()
@@ -168,9 +196,14 @@ class IpcBinder(private val uiUid: Int, private val dataDir: String) : Binder() 
             val p = ProcessBuilder(cmd)
                 .redirectErrorStream(true)
                 .start()
-            val out = p.inputStream.bufferedReader().readText()
-            val ok = p.waitFor() == 0 && !out.contains("Error")
-            if (!ok) Dlog.p("启动通知服务失败: ${out.trim()}")
+            if (!p.waitFor(10, TimeUnit.SECONDS)) {
+                p.destroyForcibly()
+                p.inputStream.close()
+                return false
+            }
+            val out = p.inputStream.bufferedReader().use { it.readText() }
+            val ok = p.exitValue() == 0 && !out.contains("Error")
+            if (!ok) Dlog.p("启动通知服务失败，退出码 ${p.exitValue()}")
             ok
         } catch (e: Exception) {
             Dlog.p("启动通知服务失败: $e")
@@ -178,7 +211,9 @@ class IpcBinder(private val uiUid: Int, private val dataDir: String) : Binder() 
         }
     }
 
-    fun notifyRemoved(paths: Array<String>): Boolean = callApp(Protocol.METHOD_REMOVED, Bundle().apply { putStringArray(Protocol.EXTRA_PATHS, paths) })
+    fun notifyRemoved(paths: Array<String>) = notifications.post {
+        callApp(Protocol.METHOD_REMOVED, Bundle().apply { putStringArray(Protocol.EXTRA_PATHS, paths) })
+    }
 
     private fun callApp(method: String, extras: Bundle, reply: ((Bundle?) -> Unit)? = null): Boolean {
         val token = Binder()
@@ -215,10 +250,10 @@ class IpcBinder(private val uiUid: Int, private val dataDir: String) : Binder() 
             false
         } finally {
             try {
-                am?.javaClass?.methods?.firstOrNull { it.name == "removeContentProviderExternalAsUser" }
-                    ?.invoke(am, Protocol.AUTHORITY, token, userId)
-                    ?: am?.javaClass?.methods?.firstOrNull { it.name == "removeContentProviderExternal" }
-                        ?.invoke(am, Protocol.AUTHORITY, token)
+                val methods = am?.javaClass?.methods
+                val remove = methods?.firstOrNull { it.name == "removeContentProviderExternalAsUser" }
+                if (remove != null) remove.invoke(am, Protocol.AUTHORITY, token, userId)
+                else methods?.firstOrNull { it.name == "removeContentProviderExternal" }?.invoke(am, Protocol.AUTHORITY, token)
             } catch (ignored: Throwable) {
             }
         }
