@@ -38,7 +38,7 @@ if [[ -f /etc/systemd/system/copycat-relay.service ]]; then
     $SUDO rm -f /etc/systemd/system/copycat-relay.service /etc/copycat-relay.env /usr/local/bin/copycat-relay
     $SUDO systemctl daemon-reload
     $SUDO systemctl reset-failed copycat-relay >/dev/null 2>&1 || true
-    if id copycat >/dev/null 2>&1; then
+    if [[ "$(getent passwd copycat | cut -d: -f7)" == /usr/sbin/nologin ]]; then
         $SUDO userdel copycat
     fi
     if [[ $PURGE -eq 1 ]]; then
@@ -64,8 +64,10 @@ fi
 
 echo
 if [[ $PURGE -eq 1 ]]; then
-    echo "卸载完成，数据与镜像已删除。"
+    echo "卸载完成，数据与镜像已删除，部署包目录可以直接删除。"
+elif [[ -d data ]]; then
+    echo "卸载完成，数据保留在本目录的 data 文件夹中，想留着数据就不要删除本目录（重新运行 setup.sh 即可恢复）；要连同数据一起删除，运行 bash uninstall.sh --purge。"
 else
     echo "卸载完成，数据已保留（重新运行 setup.sh 即可恢复）；要连同数据一起删除，运行 bash uninstall.sh --purge。"
 fi
-echo "部署包目录可以直接删除；别忘了在云服务商的安全组中撤销对中转端口的放行。"
+echo "别忘了在云服务商的安全组中撤销对中转端口的放行。"
