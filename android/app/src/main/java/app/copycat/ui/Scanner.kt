@@ -65,6 +65,8 @@ import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.res.stringResource
+import app.copycat.R
 import app.copycat.Qr
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
@@ -101,7 +103,7 @@ internal fun ScanSheet(onResult: (String) -> Unit, onClose: () -> Unit) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             val text = withContext(Dispatchers.Default) { runCatching { Qr.decode(ctx.contentResolver, uri) }.getOrNull() }
-            if (text == null) hint = "图片里没有找到二维码" else found.trySend(text)
+            if (text == null) hint = ctx.getString(R.string.no_qr) else found.trySend(text)
         }
     }
 
@@ -131,7 +133,7 @@ internal fun ScanSheet(onResult: (String) -> Unit, onClose: () -> Unit) {
         for (text in found) {
             if (done) continue
             if (!Qr.isInvite(text)) {
-                hint = "这不是 CopyCat 配对码"
+                hint = ctx.getString(R.string.invalid_qr)
                 continue
             }
             done = true
@@ -158,7 +160,7 @@ internal fun ScanSheet(onResult: (String) -> Unit, onClose: () -> Unit) {
             awaitCancellation()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            hint = "无法打开相机，可以改用相册里的截图"
+            hint = ctx.getString(R.string.camera_error)
         } finally {
             provider.unbind(preview, analysis)
             analysis.clearAnalyzer()
@@ -200,14 +202,14 @@ internal fun ScanFrame(
             Row(Modifier.fillMaxWidth().padding(start = Pad, top = 6.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(11.dp).background(C.Red))
                 Spacer(Modifier.width(9.dp))
-                Text("扫描配对码", style = text(15.sp, 800, color = C.Paper))
+                Text(stringResource(R.string.scan_code), style = text(15.sp, 800, color = C.Paper))
                 Spacer(Modifier.weight(1f))
-                Box(Modifier.pressable(onClose).padding(14.dp)) { Icon(Icons.X, 22.dp, C.Paper) }
+                Box(Modifier.pressable(onClose).padding(14.dp)) { Icon(Icons.X, 22.dp, C.Paper, description = stringResource(R.string.close)) }
             }
             Spacer(Modifier.height(14.dp))
-            Text("对准电脑上的\n二维码", style = text(30.sp, 900, line = 36.sp, color = C.Paper), modifier = Modifier.padding(horizontal = Pad))
+            Text(stringResource(R.string.point_camera), style = text(30.sp, 900, line = 36.sp, color = C.Paper), modifier = Modifier.padding(horizontal = Pad))
             Spacer(Modifier.height(10.dp))
-            Text("在电脑端“设备”页点“添加设备”即可显示。", style = text(13.sp, line = 20.sp, color = Dim), modifier = Modifier.padding(horizontal = Pad))
+            Text(stringResource(R.string.show_code), style = text(13.sp, line = 20.sp, color = Dim), modifier = Modifier.padding(horizontal = Pad))
             Spacer(Modifier.weight(1f))
             Viewfinder(cam, lock, Modifier.align(Alignment.CenterHorizontally).size(win).zIndex(-1f), onSettings)
             Spacer(Modifier.height(18.dp))
@@ -220,7 +222,7 @@ internal fun ScanFrame(
             }
             Spacer(Modifier.weight(1.2f))
             Row(Modifier.fillMaxWidth().padding(horizontal = Pad).padding(bottom = 18.dp)) {
-                TextAction("从相册选择截图", Icons.Image, onGallery, color = C.Paper)
+                TextAction(stringResource(R.string.choose_image), Icons.Image, onGallery, color = C.Paper)
             }
         }
     }
@@ -271,11 +273,11 @@ private fun Viewfinder(cam: Cam, lock: Float, modifier: Modifier, onSettings: ()
                 )
             }
             Cam.Denied -> Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.Center) {
-                Text("需要相机权限", style = text(20.sp, 900, color = C.Paper))
+                Text(stringResource(R.string.camera_access), style = text(20.sp, 900, color = C.Paper))
                 Spacer(Modifier.height(8.dp))
-                Text("只用于扫描配对二维码。也可以改用相册里的截图，或返回粘贴配对码。", style = text(13.sp, line = 20.sp, color = Dim))
+                Text(stringResource(R.string.camera_reason), style = text(13.sp, line = 20.sp, color = Dim))
                 Spacer(Modifier.height(16.dp))
-                GhostButton("去系统设置开启", onSettings, color = C.Paper)
+                GhostButton(stringResource(R.string.open_settings), onSettings, color = C.Paper)
             }
             Cam.Asking -> {}
         }

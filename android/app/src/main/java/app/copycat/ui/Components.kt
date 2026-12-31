@@ -49,7 +49,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -60,13 +62,16 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
+fun english() = LocalConfiguration.current.locales[0].language == "en"
+
+@Composable
 fun Text(text: String, style: TextStyle = T.body, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE, overflow: TextOverflow = TextOverflow.Clip) {
-    BasicText(text, modifier, style, overflow = overflow, maxLines = maxLines)
+    BasicText(text, modifier, if (maxLines > 1 && english()) style.copy(lineBreak = if (style.fontSize.value >= 20f) LineBreak.Heading else LineBreak.Paragraph) else style, overflow = overflow, maxLines = maxLines)
 }
 
 @Composable
-fun Icon(v: ImageVector, size: Dp = 18.dp, tint: Color = C.Ink, modifier: Modifier = Modifier) {
-    Image(rememberVectorPainter(v), null, modifier.size(size), colorFilter = ColorFilter.tint(tint))
+fun Icon(v: ImageVector, size: Dp = 18.dp, tint: Color = C.Ink, modifier: Modifier = Modifier, description: String? = null) {
+    Image(rememberVectorPainter(v), description, modifier.size(size), colorFilter = ColorFilter.tint(tint))
 }
 
 @Composable
@@ -110,16 +115,17 @@ private fun Digit(d: Int, style: TextStyle, h: Dp) {
 }
 
 @Composable
-fun Segmented(options: List<Pair<String, Int>>, selected: Int, onSelect: (Int) -> Unit) {
+fun <T> Segmented(options: List<Pair<String, T>>, selected: T, onSelect: (T) -> Unit) {
+    val compact = english() && (options.size > 3 || options.any { it.first.length > 8 })
     Row(Modifier.border(2.dp, C.Ink)) {
         options.forEachIndexed { i, (label, value) ->
             if (i > 0) Box(Modifier.width(2.dp).height(36.dp).background(C.Ink))
             val on = value == selected
             Box(
-                Modifier.height(36.dp).background(if (on) C.Ink else Color.White).pressable({ if (!on) onSelect(value) }).padding(horizontal = 12.dp),
+                Modifier.height(36.dp).background(if (on) C.Ink else Color.White).pressable({ if (!on) onSelect(value) }).padding(horizontal = if (compact) 9.dp else 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, style = T.strong.copy(color = if (on) Color.White else C.Ink))
+                Text(label, style = T.strong.copy(fontSize = if (compact) 14.sp else 16.sp, color = if (on) Color.White else C.Ink))
             }
         }
     }

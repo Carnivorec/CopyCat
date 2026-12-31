@@ -12,7 +12,7 @@ import app.copycat.daemon.Protocol
 class DaemonProvider : ContentProvider() {
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val caller = Binder.getCallingUid()
-        if (caller != 2000 && caller != 0) throw SecurityException("仅接受 CopyCat 守护进程调用")
+        if (caller != 2000 && caller != 0) throw SecurityException(Language.resources.getString(R.string.daemon_only))
         when (method) {
             Protocol.METHOD_ATTACH -> extras?.getBinder(Protocol.EXTRA_BINDER)?.let(DaemonClient::onAttached)
             Protocol.METHOD_TRANSFER -> extras?.getString(Protocol.EXTRA_JSON)?.let { NotifyService.onFinished(context!!, it) }

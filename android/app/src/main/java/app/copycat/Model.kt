@@ -72,8 +72,10 @@ data class Settings(
     val receiveMaxLanMb: Int = 1024,
     val receiveMaxRelayMb: Int = 300,
     val agentFiles: Boolean = false,
+    val language: String = "auto",
 ) {
     fun toJson(): JSONObject = JSONObject()
+        .put("language", language)
         .put("deviceName", deviceName)
         .put("syncImages", syncImages)
         .put("lanEnabled", lanEnabled)
@@ -128,7 +130,7 @@ data class Transfer(
             return when {
                 count == 1 -> first.substringAfterLast('/')
                 '/' in first && files.all { it.first.startsWith("$top/") } -> top
-                else -> first.substringAfterLast('/') + " 等"
+                else -> Language.resources.getString(R.string.and_more, first.substringAfterLast('/'))
             }
         }
 }
@@ -144,6 +146,7 @@ data class Overview(
     val lanPort: Int?,
     val transfers: List<Transfer> = emptyList(),
     val receiveDir: String = "",
+    val language: String = "auto",
 ) {
     val others get() = devices.filter { !it.me }
     val onlineCount get() = others.count { it.online }
@@ -181,6 +184,7 @@ object Parse {
         j.optInt("historyDays", 1),
         j.optInt("screenshotKeepDays"), j.optInt("screenshotMaxCount"), j.optInt("screenshotMaxMb"),
         j.optInt("receiveMaxLanMb", 1024), j.optInt("receiveMaxRelayMb", 300), j.optBoolean("agentFiles"),
+        j.optString("language", "auto"),
     )
 
     fun transfer(j: JSONObject) = Transfer(
@@ -206,6 +210,7 @@ object Parse {
     )
 
     fun overview(j: JSONObject) = Overview(
+        language = j.optString("language", "auto"),
         initialized = j.getBoolean("initialized"),
         me = j.optJSONObject("me")?.let(::device),
         relay = j.optJSONObject("relay")?.let {

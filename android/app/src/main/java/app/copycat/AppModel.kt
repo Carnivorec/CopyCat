@@ -87,8 +87,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             while (refreshPending) {
                 delay(40)
                 refreshPending = false
-                runCatching { Parse.overview(DaemonClient.request("overview") as JSONObject) }
-                    .onSuccess { overview.value = it }
+                val before = Language.locale
+                runCatching { DaemonClient.overview() }
+                    .onSuccess {
+                        if (Language.locale != before) dropTranslatedSpeeds()
+                        overview.value = it
+                    }
             }
         }
     }
@@ -98,7 +102,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             "changed", "arrived" -> refresh()
             "pair-request" -> pair.value = Parse.pairRequest(e.getJSONObject("data"))
             "paired" -> {
-                toast("新设备已加入")
+                toast(Language.resources.getString(R.string.device_joined))
                 refresh()
             }
             "revoked" -> revoked.value = true
@@ -120,23 +124,23 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         refresh()
         true
     } catch (e: Exception) {
-        toast(e.message ?: "操作失败")
+        toast(e.message ?: Language.resources.getString(R.string.action_failed))
         false
     }
 
-    fun copy(id: String) = viewModelScope.launch { act("copyItem", "id" to id, done = "已复制") }
+    fun copy(id: String) = viewModelScope.launch { act("copyItem", "id" to id, done = Language.resources.getString(R.string.copied)) }
     fun forget(id: String) = viewModelScope.launch { act("forgetItem", "id" to id) }
-    fun clearHistory() = viewModelScope.launch { act("clearHistory", done = "历史已清空") }
+    fun clearHistory() = viewModelScope.launch { act("clearHistory", done = Language.resources.getString(R.string.history_cleared)) }
     fun clearHistoryEverywhere() = viewModelScope.launch {
         try {
             val n = (DaemonClient.request("clearHistory", "everywhere" to true) as? Number)?.toInt() ?: 0
-            toast(if (n > 0) "已清空本机，并通知了 $n 台在线设备" else "本机历史已清空（没有在线的其他设备）")
+            toast(if (n > 0) Language.resources.getQuantityString(R.plurals.cleared_online, n, n) else Language.resources.getString(R.string.cleared_alone))
         } catch (e: Exception) {
-            toast(e.message ?: "操作失败")
+            toast(e.message ?: Language.resources.getString(R.string.action_failed))
         }
         refresh()
     }
-    fun removeDevice(id: String) = viewModelScope.launch { act("removeDevice", "id" to id, done = "已移除") }
+    fun removeDevice(id: String) = viewModelScope.launch { act("removeDevice", "id" to id, done = Language.resources.getString(R.string.removed)) }
 
     fun leaveGroup() = viewModelScope.launch {
         try {
@@ -144,28 +148,42 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val peers = r.optInt("peers")
             toast(
                 when {
-                    peers > 0 -> "已退出设备组，并通知了 $peers 台在线设备"
-                    r.optBoolean("relay") -> "已退出设备组，离线的设备连上中转服务器后会收到通知"
-                    revoked.value -> "已重新开始，可以重新加入设备组"
-                    else -> "已退出设备组。没有在线的设备，请在其他设备上手动移除本机"
+                    peers > 0 -> Language.resources.getQuantityString(R.plurals.left_online, peers, peers)
+                    r.optBoolean("relay") -> Language.resources.getString(R.string.left_relay)
+                    revoked.value -> Language.resources.getString(R.string.reset_done)
+                    else -> Language.resources.getString(R.string.left_alone)
                 },
             )
             revoked.value = false
         } catch (e: Exception) {
-            toast(e.message ?: "退出设备组失败")
+            toast(e.message ?: Language.resources.getString(R.string.leave_failed))
         }
         refresh()
     }
     fun setRelayEnabled(on: Boolean) = viewModelScope.launch { act("setRelayEnabled", "enabled" to on) }
     fun setPaused(on: Boolean) = viewModelScope.launch { act("setPaused", "paused" to on) }
     fun saveSettings(s: Settings) = viewModelScope.launch { act("saveSettings", "settings" to s.toJson()) }
+    fun setLanguage(language: String) = viewModelScope.launch {
+        try {
+            val s = DaemonClient.overview().settings.copy(language = language)
+            DaemonClient.request("saveSettings", "settings" to s.toJson())
+            overview.value = DaemonClient.overview()
+            dropTranslatedSpeeds()
+        } catch (e: Exception) {
+            toast(e.message ?: Language.resources.getString(R.string.action_failed))
+        }
+    }
+
+    private fun dropTranslatedSpeeds() {
+        speeds.value = speeds.value.filterValues { it.phase != "failed" && it.note == null }
+    }
     fun cancelTransfer(id: String) = viewModelScope.launch { act("cancelTransfer", "id" to id) }
     fun clearTransfers() = viewModelScope.launch { act("clearTransfers") }
     fun speedTest(target: String) = viewModelScope.launch {
         try {
             DaemonClient.request("speedTest", "target" to target)
         } catch (e: Exception) {
-            toast(e.message ?: "无法测速")
+            toast(e.message ?: Language.resources.getString(R.string.speed_failed))
         }
     }
     fun cancelSpeedTest() = viewModelScope.launch { runCatching { DaemonClient.request("cancelSpeedTest") } }
@@ -173,12 +191,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     suspend fun invite(): Invite? = try {
         Parse.invite(DaemonClient.request("createInvite") as JSONObject)
     } catch (e: Exception) {
-        toast(e.message ?: "生成配对码失败")
+        toast(e.message ?: Language.resources.getString(R.string.invite_failed))
         null
     }
 
     fun respondPairing(accept: Boolean, name: String) = viewModelScope.launch {
-        if (act("respondPairing", "accept" to accept) && accept) toast("“$name”已加入")
+        if (act("respondPairing", "accept" to accept) && accept) toast(Language.resources.getString(R.string.joined, name))
         pair.value = null
     }
 
@@ -194,7 +212,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun setBoot(on: Boolean) = viewModelScope.launch {
         val r = DaemonClient.root(if (on) "boot-on" else "boot-off")
-        if (r.code == 0) bootOn.value = on else toast(r.out.ifEmpty { "设置失败" })
+        if (r.code == 0) bootOn.value = on else toast(Language.message(r.out).ifEmpty { Language.resources.getString(R.string.settings_failed) })
     }
 
     fun wipe() = viewModelScope.launch {
@@ -210,7 +228,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val script = getApplication<Application>().assets.open("wipe.sh").bufferedReader().use { it.readText() }
         val r = Root.run(script, 40)
         val last = r.out.lines().lastOrNull { it.isNotBlank() }
-        phase.value = if (r.code == 0 && last == "ok") Phase.Wiped else Phase.WipeFailed(last ?: "未知错误")
+        phase.value = if (r.code == 0 && last == "ok") Phase.Wiped.also { Language.sync("auto") } else Phase.WipeFailed(last?.let(Language::message) ?: Language.resources.getString(R.string.unknown_error))
     }
 
     fun restartDaemon() = viewModelScope.launch {

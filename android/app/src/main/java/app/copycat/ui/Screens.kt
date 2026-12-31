@@ -27,6 +27,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -70,6 +71,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,6 +79,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import app.copycat.R
+import app.copycat.Language
 import app.copycat.AppModel
 import app.copycat.Clip
 import app.copycat.Device
@@ -94,47 +100,49 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
-import java.util.Locale
 
-enum class Page(val label: String) { Clipboard("剪贴板"), Devices("设备"), Transfer("传输"), Settings("设置") }
+enum class Page(val label: Int) { Clipboard(R.string.clipboard), Devices(R.string.devices), Transfer(R.string.transfers), Settings(R.string.settings) }
 
-private val hhmm = SimpleDateFormat("HH:mm", Locale.CHINA)
-private val mdhm = SimpleDateFormat("MM-dd HH:mm", Locale.CHINA)
-
+@Composable
 fun fmtTime(ms: Long): String {
+    val locale = LocalConfiguration.current.locales[0]
+    val hhmm = remember(locale) { SimpleDateFormat("HH:mm", locale) }
+    val mdhm = remember(locale) { SimpleDateFormat("MM-dd HH:mm", locale) }
     val c = Calendar.getInstance()
     val today = c.get(Calendar.DAY_OF_YEAR) to c.get(Calendar.YEAR)
     c.timeInMillis = ms
     return if (c.get(Calendar.DAY_OF_YEAR) to c.get(Calendar.YEAR) == today) hhmm.format(Date(ms)) else mdhm.format(Date(ms))
 }
 
+@Composable
 fun kindLabel(k: String) = when (k) {
-    "otp" -> "验证码"
-    "link" -> "链接"
-    "code" -> "代码"
-    "image" -> "图片"
-    "text" -> "文本"
-    else -> "其他"
+    "otp" -> stringResource(R.string.otp)
+    "link" -> stringResource(R.string.link)
+    "code" -> stringResource(R.string.code)
+    "image" -> stringResource(R.string.image)
+    "text" -> stringResource(R.string.text_kind)
+    else -> stringResource(R.string.other)
 }
 
+@Composable
 fun statusText(ov: Overview): Pair<String, Boolean> {
     val online = ov.onlineCount
     val lan = ov.others.any { it.lan }
     val relay = ov.relay
     val s = when {
-        ov.paused -> "已暂停同步"
-        relay?.connected == true -> if (online > 0) "$online 台在线${if (lan) " · 局域网" else ""}" else "已连接 · 暂无其他设备在线"
-        online > 0 -> "$online 台在线 · 仅局域网"
-        relay?.configured != true -> "等待局域网内的设备"
-        relay.enabled -> "正在连接中转服务器"
-        else -> "中转已关闭"
+        ov.paused -> stringResource(R.string.sync_paused)
+        relay?.connected == true -> if (online > 0) (if (lan) pluralStringResource(R.plurals.online_lan, online, online) else pluralStringResource(R.plurals.online, online, online)) else stringResource(R.string.connected_alone)
+        online > 0 -> pluralStringResource(R.plurals.online_lan_only, online, online)
+        relay?.configured != true -> stringResource(R.string.waiting_lan)
+        relay.enabled -> stringResource(R.string.connecting_relay)
+        else -> stringResource(R.string.relay_off)
     }
     return s to (!ov.paused && (relay?.connected == true || online > 0))
 }
 
 fun copySensitive(ctx: Context, text: String) {
     val cm = ctx.getSystemService(ClipboardManager::class.java)
-    val clip = ClipData.newPlainText("CopyCat 配对码", text)
+    val clip = ClipData.newPlainText(ctx.getString(R.string.clip_pairing_code), text)
     clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
     cm.setPrimaryClip(clip)
 }
@@ -173,25 +181,24 @@ internal fun RootContent(
             Box(Modifier.weight(1f)) {
                 when {
                     phase is Phase.NoRoot -> Notice(
-                        "需要 Root",
-                        "CopyCat 的后台同步由 KernelSU 拉起的守护进程完成。请在 KernelSU 管理器中授予 CopyCat 超级用户权限，然后重试。",
-                        "重试",
+                        stringResource(R.string.root_required),
+                        stringResource(R.string.root_help),
+                        stringResource(R.string.retry),
                     ) { model.connect() }
                     phase is Phase.Failed -> Notice(
-                        "守护进程\n没有启动", phase.reason, "重试",
-                        secondary = "清除全部数据（卸载前）", onSecondary = askWipe,
+                        stringResource(R.string.startup_failed), phase.reason, stringResource(R.string.retry),
+                        secondary = stringResource(R.string.wipe_before), onSecondary = askWipe,
                     ) { model.connect() }
-                    phase is Phase.Wiping -> Splash("正在清除本机数据")
+                    phase is Phase.Wiping -> Splash(stringResource(R.string.wiping_device))
                     phase is Phase.Wiped -> Notice(
-                        "数据已清除",
-                        "守护进程已停止，本机的设备身份、密钥、剪贴板历史与设置都已删除，开机自启已取消。现在可以卸载 CopyCat。\n\n" +
-                            "收到的文件仍保存在 Download/CopyCat，需要时请自行删除。",
-                        "卸载 CopyCat",
-                        secondary = "暂不卸载，重新开始", secondaryIcon = Icons.ArrowRight, onSecondary = { model.connect() },
+                        stringResource(R.string.wiped),
+                        stringResource(R.string.wiped_details),
+                        stringResource(R.string.uninstall_app),
+                        secondary = stringResource(R.string.skip_uninstall), secondaryIcon = Icons.ArrowRight, onSecondary = { model.connect() },
                     ) { uninstall(ctx) }
                     phase is Phase.WipeFailed -> Notice(
-                        "清除没有完成", phase.reason, "再试一次",
-                        secondary = "返回 CopyCat", secondaryIcon = Icons.ArrowRight, onSecondary = { model.connect() },
+                        stringResource(R.string.wipe_failed), phase.reason, stringResource(R.string.try_again),
+                        secondary = stringResource(R.string.back_to_app), secondaryIcon = Icons.ArrowRight, onSecondary = { model.connect() },
                     ) { model.wipe() }
                     phase !is Phase.Ready || ov == null -> Splash()
                     !ov.initialized -> Onboarding(
@@ -208,11 +215,11 @@ internal fun RootContent(
         if (pair != null) PairSheet(model, pair)
         if (scanning) ScanSheet(onResult = { scanned = it; scanning = false }, onClose = { scanning = false })
         if (revoked && phase == Phase.Ready) Notice(
-            "本机已被\n移出设备组",
-            "同步已停止。点“重新开始”删除本机的设备身份与历史，之后可以重新创建或加入设备组。",
-            "重新开始",
+            stringResource(R.string.revoked),
+            stringResource(R.string.revoked_details),
+            stringResource(R.string.start_over),
             Modifier.background(C.Paper).windowInsetsPadding(WindowInsets.statusBars),
-            secondary = "清除全部数据（卸载前）", onSecondary = askWipe,
+            secondary = stringResource(R.string.wipe_before), onSecondary = askWipe,
         ) { model.leaveGroup() }
         if (wipeAsk) WipeConfirm(onConfirm = { wipeAsk = false; model.wipe() }, onCancel = { wipeAsk = false })
         ToastHost(
@@ -230,11 +237,11 @@ private fun TopBar(ov: Overview?, phase: Phase) {
         Text("CopyCat", style = text(15.sp, 800, F.Grotesk, (-0.01).em))
         Spacer(Modifier.weight(1f))
         val (label, live) = when {
-            phase is Phase.Wiping -> "正在清除" to false
-            phase is Phase.Wiped -> "数据已清除" to false
-            phase !is Phase.Ready -> "守护进程" to false
+            phase is Phase.Wiping -> stringResource(R.string.wiping) to false
+            phase is Phase.Wiped -> stringResource(R.string.wiped) to false
+            phase !is Phase.Ready -> stringResource(R.string.daemon) to false
             ov == null -> "" to false
-            !ov.initialized -> "未加入设备组" to false
+            !ov.initialized -> stringResource(R.string.no_group) to false
             else -> statusText(ov)
         }
         Box(Modifier.size(7.dp).background(if (live) C.Red else C.Mute))
@@ -244,7 +251,7 @@ private fun TopBar(ov: Overview?, phase: Phase) {
 }
 
 @Composable
-private fun Splash(label: String = "正在连接守护进程") {
+private fun Splash(label: String = stringResource(R.string.connecting_daemon)) {
     Column(Modifier.fillMaxSize().padding(Pad), verticalArrangement = Arrangement.Center) {
         Text("CopyCat", style = text(64.sp, 900, F.Grotesk, (-0.045).em))
         Spacer(Modifier.height(14.dp))
@@ -275,7 +282,7 @@ private fun Notice(
     Column(modifier.fillMaxSize().padding(Pad), verticalArrangement = Arrangement.Center) {
         Box(Modifier.size(14.dp).background(C.Red))
         Spacer(Modifier.height(18.dp))
-        Text(title, style = T.title)
+        Text(title, style = if (english()) T.title.copy(fontSize = 32.sp, lineHeight = 37.sp) else T.title)
         Spacer(Modifier.height(16.dp))
         Text(body, style = T.body)
         if (action != null) {
@@ -304,18 +311,18 @@ private fun WipeConfirm(onConfirm: () -> Unit, onCancel: () -> Unit) {
         Spacer(Modifier.height(36.dp))
         Box(Modifier.size(14.dp).background(C.Red))
         Spacer(Modifier.height(18.dp))
-        Text("清除全部数据", style = T.title)
+        Text(stringResource(R.string.wipe), style = if (english()) T.title.copy(fontSize = 32.sp, lineHeight = 37.sp) else T.title)
         Spacer(Modifier.height(16.dp))
-        Text("卸载 CopyCat 前请先在这里清除。守护进程以 root 运行，数据保存在 App 目录之外，直接卸载不会删除它们。", style = T.body)
+        Text(stringResource(R.string.wipe_intro), style = T.body)
         Spacer(Modifier.height(24.dp))
-        WipeList("将删除", listOf("设备身份与密钥、设备组名册", "剪贴板历史与本机设置", "守护进程与开机自启"))
-        WipeList("保留", listOf("收到的文件（Download/CopyCat）"))
+        WipeList(stringResource(R.string.will_delete), listOf(stringResource(R.string.wipe_identity), stringResource(R.string.wipe_history), stringResource(R.string.wipe_daemon)))
+        WipeList(stringResource(R.string.will_keep), listOf(stringResource(R.string.wipe_files)))
         Spacer(Modifier.height(16.dp))
-        Text("清除后无法恢复，本机退出同步。请在其他设备的“设备”页把这台手机移除。", style = T.bodyMute)
+        Text(stringResource(R.string.wipe_warning), style = T.bodyMute)
         Spacer(Modifier.height(28.dp))
-        PrimaryButton("清除全部数据", onConfirm, icon = Icons.Trash)
+        PrimaryButton(stringResource(R.string.wipe), onConfirm, icon = Icons.Trash)
         Spacer(Modifier.height(14.dp))
-        TextAction("取消", Icons.X, onCancel)
+        TextAction(stringResource(R.string.cancel), Icons.X, onCancel)
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -367,11 +374,16 @@ private fun Main(model: AppModel, ov: Overview, initialPage: Page, openPage: Pag
 private fun Header(page: Page, ov: Overview) {
     val ctx = LocalContext.current
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty() }
+    val days = ov.settings.historyDays
     val (n, label, aside) = when (page) {
-        Page.Clipboard -> Triple(ov.history.size, "条剪贴板", if (ov.settings.historyDays > 1) "保留 ${ov.settings.historyDays} 天" else "保留 24 H")
-        Page.Devices -> Triple(ov.devices.size, "台设备", ov.relay?.addr?.ifEmpty { null }?.uppercase() ?: "仅局域网")
-        Page.Transfer -> Triple(ov.transfers.size, "项传输", Notifier.shortDir(ov.receiveDir).uppercase())
-        Page.Settings -> Triple(ov.history.size, "条剪贴板", "V$version")
+        Page.Clipboard -> Triple(
+            ov.history.size,
+            pluralStringResource(R.plurals.clipboard_items, ov.history.size),
+            if (days > 1) pluralStringResource(R.plurals.keep_days, days, days) else stringResource(R.string.keep_day),
+        )
+        Page.Devices -> Triple(ov.devices.size, pluralStringResource(R.plurals.device_label, ov.devices.size), ov.relay?.addr?.ifEmpty { null }?.uppercase() ?: stringResource(R.string.lan_only))
+        Page.Transfer -> Triple(ov.transfers.size, pluralStringResource(R.plurals.transfer_label, ov.transfers.size), Notifier.shortDir(ov.receiveDir).uppercase())
+        Page.Settings -> Triple(ov.history.size, pluralStringResource(R.plurals.clipboard_items, ov.history.size), "V$version")
     }
     Column(Modifier.padding(horizontal = Pad)) {
         Odometer(n, text(96.sp, 900, F.Grotesk, (-0.05).em), Modifier.padding(top = 2.dp))
@@ -386,6 +398,8 @@ private fun Header(page: Page, ov: Overview) {
 
 @Composable
 private fun BottomNav(page: Page, onSelect: (Page) -> Unit) {
+    val english = english()
+    val navSize = if (LocalConfiguration.current.screenWidthDp < 390) 13.sp else 15.sp
     Column(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
         Rule(2.dp, modifier = Modifier.padding(horizontal = Pad))
         Row(Modifier.fillMaxWidth().padding(horizontal = Pad, vertical = 6.dp)) {
@@ -397,8 +411,8 @@ private fun BottomNav(page: Page, onSelect: (Page) -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.size(9.dp).graphicsLayer { scaleX = sq; scaleY = sq }.background(C.Red))
-                    Spacer(Modifier.width(8.dp))
-                    Text(p.label, style = text(18.sp, 900, color = if (on) C.Ink else C.Mute))
+                    Spacer(Modifier.width(if (english) 4.dp else 8.dp))
+                    Text(stringResource(p.label), style = text(if (english) navSize else 18.sp, 900, color = if (on) C.Ink else C.Mute))
                 }
             }
         }
@@ -420,10 +434,10 @@ private fun ClipboardPage(model: AppModel, ov: Overview) {
                 Icon(Icons.Search, 15.dp, C.Mute)
                 Spacer(Modifier.width(8.dp))
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text("搜索历史", style = text(14.sp, color = C.Mute))
+                    if (query.isEmpty()) Text(stringResource(R.string.search_history), style = text(14.sp, color = C.Mute))
                     BasicTextField(query, { query = it }, singleLine = true, textStyle = text(14.sp), cursorBrush = SolidColor(C.Red), modifier = Modifier.fillMaxWidth())
                 }
-                Text("时间", style = text(12.sp, 700))
+                Text(stringResource(R.string.time_label), style = text(12.sp, 700))
             }
             Rule(2.dp)
         }
@@ -436,7 +450,7 @@ private fun ClipboardPage(model: AppModel, ov: Overview) {
         }
         item(key = "tail") {
             Text(
-                if (ov.history.size <= 1) "更早的内容会出现在这里" else "轻点复制 · 左滑删除",
+                if (ov.history.size <= 1) stringResource(R.string.earlier_items) else stringResource(R.string.history_hint),
                 style = text(13.sp, color = C.Mute),
                 modifier = Modifier.padding(top = 18.dp, bottom = 28.dp),
             )
@@ -456,19 +470,20 @@ private fun Hero(c: Clip?, onCopy: (Clip) -> Unit, onDelete: (Clip) -> Unit) {
     ) { clip ->
         Column(Modifier.fillMaxWidth()) {
             if (clip == null) {
-                Text("还没有内容", style = text(40.sp, 900, line = 44.sp))
+                Text(stringResource(R.string.empty_clipboard), style = text(40.sp, 900, line = 44.sp))
                 Spacer(Modifier.height(10.dp))
-                Text("在这台手机或其他设备上复制点什么，它会马上出现在这里。", style = T.bodyMute)
+                Text(stringResource(R.string.empty_clipboard_hint), style = T.bodyMute)
                 Spacer(Modifier.height(18.dp))
                 Rule(4.dp, C.Red)
                 return@Column
             }
+            val from = if (clip.mine) stringResource(R.string.copied_here) else stringResource(R.string.copied_from, clip.device.uppercase())
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (clip.mine) "本机复制" else "来自 ${clip.device.uppercase()}", style = T.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(from.let { if (english()) it.uppercase() else it }, style = T.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Text("${kindLabel(clip.kind)} · ${fmtTime(clip.time)}", style = T.mono)
             }
             Spacer(Modifier.height(10.dp))
-            val body = clip.text ?: if (clip.hasImage) "图片" else "（无法预览）"
+            val body = clip.text ?: stringResource(if (clip.hasImage) R.string.image else R.string.no_preview)
             val style = when (clip.kind) {
                 "otp" -> text(78.sp, 900, F.Grotesk, (-0.04).em, 80.sp)
                 "code" -> text(22.sp, 600, F.Mono, line = 30.sp)
@@ -481,11 +496,11 @@ private fun Hero(c: Clip?, onCopy: (Clip) -> Unit, onDelete: (Clip) -> Unit) {
             LaunchedEffect(clip.id) { wipe.animateTo(1f, S.rule()) }
             Box(Modifier.fillMaxWidth(wipe.value.coerceAtLeast(0.001f)).height(4.dp).background(C.Red))
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextAction("复制", Icons.Copy, { onCopy(clip) })
+                TextAction(stringResource(R.string.copy), Icons.Copy, { onCopy(clip) })
                 Spacer(Modifier.width(22.dp))
-                TextAction("删除", Icons.Trash, { onDelete(clip) })
+                TextAction(stringResource(R.string.delete), Icons.Trash, { onDelete(clip) })
                 Spacer(Modifier.weight(1f))
-                Text("${clip.chars} 字", style = T.mono.copy(color = C.Mute))
+                Text(pluralStringResource(R.plurals.characters, clip.chars, clip.chars), style = T.mono.copy(color = C.Mute))
             }
         }
     }
@@ -495,20 +510,20 @@ private fun Hero(c: Clip?, onCopy: (Clip) -> Unit, onDelete: (Clip) -> Unit) {
 private fun ClipRow(n: Int, c: Clip) {
     Column {
         Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), verticalAlignment = Alignment.Top) {
-            Text("%02d".format(n), style = T.mono, modifier = Modifier.width(40.dp).padding(top = 3.dp))
+            Text("%02d".format(LocalConfiguration.current.locales[0], n), style = T.mono, modifier = Modifier.width(40.dp).padding(top = 3.dp))
             Column(Modifier.weight(1f)) {
                 val kind = if (c.kind == "otp" || c.kind == "link" || c.kind == "code") kindLabel(c.kind) + "  " else ""
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (kind.isNotEmpty()) Text(kind.trim(), style = T.monoSmall.copy(color = C.Red), modifier = Modifier.padding(end = 8.dp))
                     Text(
-                        (c.text ?: if (c.hasImage) "图片" else "（无法预览）").replace('\n', ' '),
+                        (c.text ?: stringResource(if (c.hasImage) R.string.image else R.string.no_preview)).replace('\n', ' '),
                         style = if (c.kind == "code") text(15.sp, 500, F.Mono) else T.row,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(if (c.mine) "本机" else c.device, style = text(12.sp, 700))
+                Text(if (c.mine) stringResource(R.string.this_device) else c.device, style = text(12.sp, 700))
             }
             Text(fmtTime(c.time), style = T.mono, modifier = Modifier.padding(start = 12.dp, top = 3.dp))
         }
@@ -522,7 +537,7 @@ private fun DevicesPage(model: AppModel, ov: Overview) {
     val scope = rememberCoroutineScope()
     BackHandler(invite != null) { invite = null }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Pad)) {
-        Text("设备之间的所有内容都经过端到端加密；中转服务器只转发无法解读的密文。被移除的设备无法用原来的身份重新加入。", style = T.bodyMute)
+        Text(stringResource(R.string.encryption), style = T.bodyMute)
         Spacer(Modifier.height(16.dp))
         Rule(2.dp)
         ov.devices.forEachIndexed { i, d -> DeviceRow(i + 1, d) { model.removeDevice(d.id) } }
@@ -535,7 +550,7 @@ private fun DevicesPage(model: AppModel, ov: Overview) {
             label = "invite",
         ) { inv ->
             if (inv == null) {
-                PrimaryButton("添加设备", { scope.launch { invite = model.invite() } }, icon = Icons.Plus)
+                PrimaryButton(stringResource(R.string.add_device), { scope.launch { invite = model.invite() } }, icon = Icons.Plus)
             } else {
                 InvitePanel(inv) { invite = null }
             }
@@ -549,9 +564,9 @@ private data class SpeedRowData(val target: String, val name: String, val sub: S
 private fun mbs(b: Long): String {
     val v = b / 1024.0 / 1024.0
     return when {
-        v >= 100 -> "%.0f".format(v)
-        v >= 10 -> "%.1f".format(v)
-        else -> "%.2f".format(v)
+        v >= 100 -> "%.0f".format(Language.locale, v)
+        v >= 10 -> "%.1f".format(Language.locale, v)
+        else -> "%.2f".format(Language.locale, v)
     }
 }
 
@@ -560,19 +575,20 @@ internal fun SpeedSection(ov: Overview, speeds: Map<String, Speed>, onStart: (St
     val relay = ov.relay
     val rows = buildList {
         if (relay != null && relay.configured) {
-            add(SpeedRowData("relay", "中转服务器", relay.addr, if (relay.connected) "relay" else "off", relay.connected, if (relay.enabled) "未连接" else "已关闭"))
+            val reason = stringResource(if (relay.enabled) R.string.disconnected else R.string.turned_off)
+            add(SpeedRowData("relay", stringResource(R.string.relay_server), relay.addr, if (relay.connected) "relay" else "off", relay.connected, reason))
         }
         for (d in ov.devices.filter { !it.me }) {
             val path = if (d.lan) "lan" else if (d.relay) "relay" else "off"
-            add(SpeedRowData(d.id, d.name, if (d.lan) "局域网直连" else if (d.relay) "经中转" else "离线", path, d.online, "离线"))
+            add(SpeedRowData(d.id, d.name, if (d.lan) stringResource(R.string.direct_lan) else stringResource(if (d.relay) R.string.via_relay else R.string.offline), path, d.online, stringResource(R.string.offline)))
         }
     }
     if (rows.isEmpty()) return
     val busy = rows.any { speeds[it.target]?.running == true }
     Spacer(Modifier.height(18.dp))
-    Section("测速", "延迟 · 上传 · 下载")
+    Section(stringResource(R.string.speed_test), stringResource(R.string.metrics))
     Spacer(Modifier.height(10.dp))
-    Text("测出当前线路上文件传输能达到的速度。设备之间走与文件传输相同的加密通道和流量控制；到中转服务器测的是本机与服务器之间的上下行。每项约\u00a013\u00a0秒，期间会占满带宽。", style = T.bodyMute)
+    Text(stringResource(R.string.speed_help), style = T.bodyMute)
     Spacer(Modifier.height(4.dp))
     rows.forEachIndexed { i, r -> SpeedRow(i + 1, r, speeds[r.target], busy, { onStart(r.target) }, onStop) }
 }
@@ -580,18 +596,18 @@ internal fun SpeedSection(ov: Overview, speeds: Map<String, Speed>, onStart: (St
 @Composable
 private fun SpeedRow(n: Int, r: SpeedRowData, s: Speed?, busy: Boolean, onStart: () -> Unit, onStop: () -> Unit) {
     val running = s?.running == true
-    val progress by animateFloatAsState(if (running) maxOf(0.02f, s!!.progress) else 0f, S.gentle(), label = "speed")
+    val progress by animateFloatAsState(if (running) maxOf(0.02f, s.progress) else 0f, S.gentle(), label = "speed")
     val up = if (s?.phase == "upload") s.rate else s?.up
     val down = if (s?.phase == "download") s.rate else s?.down
-    val via = if (s != null && running && r.target != "relay") (if (s.lan) "局域网直连" else "经中转") else r.sub
+    val via = if (s != null && running && r.target != "relay") (stringResource(if (s.lan) R.string.direct_lan else R.string.via_relay)) else r.sub
     val msg = when (s?.phase) {
         "failed" -> s.error
-        "cancelled" -> "已取消"
+        "cancelled" -> stringResource(R.string.cancelled)
         else -> s?.note
     }
     Column {
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.Top) {
-            Text("%02d".format(n), style = T.mono.copy(color = if (running) C.Red else C.Ink), modifier = Modifier.width(36.dp).padding(top = 6.dp))
+            Text("%02d".format(LocalConfiguration.current.locales[0], n), style = T.mono.copy(color = if (running) C.Red else C.Ink), modifier = Modifier.width(36.dp).padding(top = 6.dp))
             Column(Modifier.weight(1f)) {
                 Text(r.name, style = text(22.sp, 900, line = 26.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(4.dp))
@@ -608,20 +624,21 @@ private fun SpeedRow(n: Int, r: SpeedRowData, s: Speed?, busy: Boolean, onStart:
             }
             Spacer(Modifier.width(10.dp))
             when {
-                running -> TextAction("停止", Icons.Square, onStop, C.Red)
+                running -> TextAction(stringResource(R.string.stop), Icons.Square, onStop, C.Red)
                 !r.ready -> Text(r.why, style = text(14.sp, 500, color = C.Mute), modifier = Modifier.padding(vertical = 8.dp))
                 busy -> Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Gauge, 17.dp, C.Mute)
                     Spacer(Modifier.width(7.dp))
-                    Text(if (s != null) "重测" else "测速", style = text(14.sp, 700, color = C.Mute))
+                    Text(if (s != null) stringResource(R.string.retest) else stringResource(R.string.speed_action), style = text(14.sp, 700, color = C.Mute))
                 }
-                else -> TextAction(if (s != null) "重测" else "测速", Icons.Gauge, onStart)
+                else -> TextAction(if (s != null) stringResource(R.string.retest) else stringResource(R.string.speed_action), Icons.Gauge, onStart)
             }
         }
         Row(Modifier.fillMaxWidth().padding(start = 36.dp, top = 12.dp)) {
-            SpeedCell("延迟", s?.latency?.let { if (it >= 100) "%.0f".format(it) else "%.1f".format(it) }, "ms", null, s?.phase == "latency", Modifier.weight(0.8f))
-            SpeedCell("上传", up?.let(::mbs), "MB/s", up, s?.phase == "upload", Modifier.weight(1f))
-            SpeedCell("下载", down?.let(::mbs), "MB/s", down, s?.phase == "download", Modifier.weight(1f))
+            val latency = s?.latency?.let { (if (it >= 100) "%.0f" else "%.1f").format(Language.locale, it) }
+            SpeedCell(stringResource(R.string.latency), latency, "ms", null, s?.phase == "latency", Modifier.weight(0.8f))
+            SpeedCell(stringResource(R.string.upload), up?.let(::mbs), "MB/s", up, s?.phase == "upload", Modifier.weight(1f))
+            SpeedCell(stringResource(R.string.download), down?.let(::mbs), "MB/s", down, s?.phase == "download", Modifier.weight(1f))
         }
         if (msg != null) {
             Text(msg, style = text(12.5.sp, 500, line = 18.sp, color = if (s?.phase == "failed") C.Red else Color(0xFF666666)), modifier = Modifier.padding(start = 36.dp, top = 8.dp))
@@ -663,7 +680,7 @@ private fun DeviceRow(n: Int, d: Device, onRemove: () -> Unit) {
     }
     Column {
         Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.Top) {
-            Text("%02d".format(n), style = T.mono, modifier = Modifier.width(36.dp).padding(top = 8.dp))
+            Text("%02d".format(LocalConfiguration.current.locales[0], n), style = T.mono, modifier = Modifier.width(36.dp).padding(top = 8.dp))
             Column(Modifier.weight(1f)) {
                 Text(d.name, style = text(26.sp, 900, line = 30.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(4.dp))
@@ -675,17 +692,17 @@ private fun DeviceRow(n: Int, d: Device, onRemove: () -> Unit) {
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val (label, color) = when {
-                        d.me -> "本机" to C.Mute
-                        d.lan -> "局域网直连" to C.Red
-                        d.relay -> "经中转" to C.Ink
-                        else -> "离线" to C.Faint
+                        d.me -> stringResource(R.string.this_device) to C.Mute
+                        d.lan -> stringResource(R.string.direct_lan) to C.Red
+                        d.relay -> stringResource(R.string.via_relay) to C.Ink
+                        else -> stringResource(R.string.offline) to C.Faint
                     }
                     Box(Modifier.size(9.dp).background(color))
                     Spacer(Modifier.width(8.dp))
                     Text(label, style = text(14.sp, 700, color = if (d.lan) C.Red else C.Ink))
                     Spacer(Modifier.weight(1f))
                     if (!d.me) {
-                        TextAction(if (confirm) "确认移除" else "移除", Icons.Trash, {
+                        TextAction(stringResource(if (confirm) R.string.confirm_remove else R.string.remove), Icons.Trash, {
                             if (confirm) onRemove() else confirm = true
                         }, if (confirm) C.Red else C.Ink)
                     }
@@ -707,11 +724,11 @@ private fun InvitePanel(inv: Invite, onClose: () -> Unit) {
     }
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("添加设备", style = text(22.sp, 900), modifier = Modifier.weight(1f))
-            Box(Modifier.pressable(onClose).padding(6.dp)) { Icon(Icons.X, 20.dp) }
+            Text(stringResource(R.string.add_device), style = text(22.sp, 900), modifier = Modifier.weight(1f))
+            Box(Modifier.pressable(onClose).padding(6.dp)) { Icon(Icons.X, 20.dp, description = stringResource(R.string.close)) }
         }
         Spacer(Modifier.height(10.dp))
-        Text("在新设备上扫描二维码或粘贴配对码。两台设备会显示同一个 6 位确认码，核对一致后在这里同意。", style = T.bodyMute)
+        Text(stringResource(R.string.invite_help), style = T.bodyMute)
         Spacer(Modifier.height(18.dp))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             QrMatrix(inv.matrix, Modifier.size(minOf(maxWidth, 280.dp)))
@@ -721,7 +738,7 @@ private fun InvitePanel(inv: Invite, onClose: () -> Unit) {
             Box(Modifier.fillMaxWidth(ttl.value.coerceAtLeast(0.001f)).height(3.dp).background(C.Red))
         }
         Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            Text("单次有效", style = T.mono)
+            Text(stringResource(R.string.single_use), style = T.mono)
             Spacer(Modifier.weight(1f))
             Text("${(ttl.value * 120).toInt()} S", style = T.mono)
         }
@@ -729,25 +746,26 @@ private fun InvitePanel(inv: Invite, onClose: () -> Unit) {
         Text(inv.uri, style = text(12.sp, 400, F.Mono, line = 18.sp, color = Color(0xFF555555)), maxLines = 3, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PrimaryButton("复制配对码", { copySensitive(ctx, inv.uri) }, icon = Icons.Copy)
-            GhostButton("发送", {
+            PrimaryButton(stringResource(R.string.copy_pairing_code), { copySensitive(ctx, inv.uri) }, icon = Icons.Copy)
+            GhostButton(stringResource(R.string.send), {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, inv.uri)
-                ctx.startActivity(Intent.createChooser(send, "发送配对码"))
+                ctx.startActivity(Intent.createChooser(send, ctx.getString(R.string.send_pairing_code)))
             }, icon = Icons.ArrowRight)
         }
     }
 }
 
+@Composable
 fun transferStatus(t: Transfer, online: Boolean): Pair<String, String> {
     val pct = (t.progress * 100).toInt()
     return when (t.state) {
-        "preparing" -> "准备中" to "计算校验值"
-        "waiting" -> if (t.outgoing) (if (online) "等待对方" else "等对方上线") to (if (t.done > 0) "$pct%" else "") else "已暂停" to "$pct%"
-        "asking" -> "等待确认" to ""
+        "preparing" -> stringResource(R.string.preparing) to stringResource(R.string.checksum)
+        "waiting" -> if (t.outgoing) (stringResource(if (online) R.string.waiting_peer else R.string.waiting_online)) to (if (t.done > 0) "$pct%" else "") else stringResource(R.string.paused) to "$pct%"
+        "asking" -> stringResource(R.string.waiting_approval) to ""
         "active" -> "$pct%" to (if (t.rate > 0) "${fmtSize(t.rate)}/s" else "")
-        "done" -> (if (t.outgoing) "已送达" else if (t.text != null) "已收到" else "已保存") to fmtTime(t.finished ?: t.time)
-        "failed" -> "失败" to (t.error ?: "")
-        else -> "已取消" to fmtTime(t.finished ?: t.time)
+        "done" -> (if (t.outgoing) stringResource(R.string.delivered) else if (t.text != null) stringResource(R.string.received) else stringResource(R.string.saved)) to fmtTime(t.finished ?: t.time)
+        "failed" -> stringResource(R.string.failed) to (t.error ?: "")
+        else -> stringResource(R.string.cancelled) to fmtTime(t.finished ?: t.time)
     }
 }
 
@@ -756,7 +774,7 @@ private fun TransferPage(model: AppModel, ov: Overview) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = Pad)) {
         item(key = "intro") {
             Text(
-                "在其他应用里点“分享”，选择“发送到电脑”即可发送文件、链接或文字。电脑发来的文件自动保存到 ${Notifier.shortDir(ov.receiveDir)}，锁屏时也能接收。",
+                stringResource(R.string.transfers_intro, Notifier.shortDir(ov.receiveDir)),
                 style = T.bodyMute,
             )
             Spacer(Modifier.height(16.dp))
@@ -770,9 +788,9 @@ private fun TransferPage(model: AppModel, ov: Overview) {
         }
         item(key = "tail") {
             if (ov.transfers.isEmpty()) {
-                Text("还没有传输记录", style = text(13.sp, color = C.Mute), modifier = Modifier.padding(top = 18.dp, bottom = 28.dp))
+                Text(stringResource(R.string.no_transfers), style = text(13.sp, color = C.Mute), modifier = Modifier.padding(top = 18.dp, bottom = 28.dp))
             } else if (ov.transfers.any { !it.running }) {
-                Box(Modifier.padding(top = 14.dp, bottom = 28.dp)) { TextAction("清除已结束的记录", Icons.Trash, model::clearTransfers) }
+                Box(Modifier.padding(top = 14.dp, bottom = 28.dp)) { TextAction(stringResource(R.string.clear_finished), Icons.Trash, model::clearTransfers) }
             }
         }
     }
@@ -782,6 +800,9 @@ private fun TransferPage(model: AppModel, ov: Overview) {
 private fun TransferRow(n: Int, t: Transfer, online: Boolean, onCancel: () -> Unit) {
     val (main, sub) = transferStatus(t, online)
     val ctx = LocalContext.current
+    val english = english()
+    val compact = english && LocalConfiguration.current.screenWidthDp < 390
+    val indexWidth = if (compact) 30.dp else 40.dp
     val openable = !t.outgoing && t.state == "done" && t.saved.isNotEmpty()
     var expanded by remember { mutableStateOf(false) }
     val tap: (() -> Unit)? = when {
@@ -794,24 +815,38 @@ private fun TransferRow(n: Int, t: Transfer, online: Boolean, onCancel: () -> Un
             Modifier.fillMaxWidth().then(if (tap != null) Modifier.pressable(tap) else Modifier).padding(vertical = 13.dp),
             verticalAlignment = Alignment.Top,
         ) {
-            Text("%02d".format(n), style = T.mono, modifier = Modifier.width(40.dp).padding(top = 3.dp))
+            Text("%02d".format(LocalConfiguration.current.locales[0], n), style = T.mono, modifier = Modifier.width(indexWidth).padding(top = 3.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (t.kind == "screenshot") "截图" else if (t.kind == "agent") "AI" else if (t.text != null) "分享" else if (t.outgoing) "发送" else "接收", style = T.monoSmall.copy(color = C.Red), modifier = Modifier.padding(end = 8.dp))
-                    Text(t.title, style = T.row, maxLines = 1, overflow = if (t.count == 1 && t.text == null) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis)
+                    val kind = when {
+                        t.kind == "screenshot" -> stringResource(R.string.screenshot)
+                        t.kind == "agent" -> "AI"
+                        t.text != null -> stringResource(R.string.share)
+                        else -> stringResource(if (t.outgoing) R.string.send else R.string.receive)
+                    }
+                    Text(kind, style = T.monoSmall.copy(color = C.Red), modifier = Modifier.padding(end = 8.dp))
+                    Text(t.title, style = T.row, maxLines = if (english && t.count > 1) 2 else 1, overflow = if (t.count == 1 && t.text == null) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.height(4.dp))
-                val size = if (t.text != null) "${t.text.length} 字" else (if (t.count > 1) "${t.count} 个文件 · " else "") + fmtSize(t.total)
-                Text("${if (t.outgoing) "发给" else "来自"} ${t.device} · $size", style = text(12.sp, 700), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val size = when {
+                    t.text != null -> pluralStringResource(R.plurals.characters, t.text.length, t.text.length)
+                    t.count > 1 -> pluralStringResource(R.plurals.file_count, t.count, t.count) + " · " + fmtSize(t.total)
+                    else -> fmtSize(t.total)
+                }
+                val details = stringResource(if (t.outgoing) R.string.to_device else R.string.from_device, t.device, size)
+                Text(details, style = text(12.sp, 700), maxLines = if (english) 2 else 1, overflow = TextOverflow.Ellipsis)
             }
-            Column(Modifier.padding(start = 12.dp).width(96.dp), horizontalAlignment = Alignment.End) {
-                Text(main, style = text(16.sp, 900, color = if (t.state == "failed") C.Red else if (t.state == "cancelled") C.Mute else C.Ink))
-                if (sub.isNotEmpty()) Text(sub, style = T.monoSmall.copy(color = C.Mute), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.padding(start = if (english) 8.dp else 12.dp).width(if (compact) 84.dp else 96.dp), horizontalAlignment = Alignment.End) {
+                Text(main, style = text(if (main.length > 9) 11.sp else 16.sp, 900, color = if (t.state == "failed") C.Red else if (t.state == "cancelled") C.Mute else C.Ink))
+                if (sub.isNotEmpty() && !(english && t.state == "failed")) Text(sub, style = T.monoSmall.copy(color = C.Mute), maxLines = if (english) 3 else 2, overflow = TextOverflow.Ellipsis)
                 if (t.running) {
                     Spacer(Modifier.height(4.dp))
-                    Text(if (t.state == "asking") "拒绝" else "取消", style = text(13.sp, 700), modifier = Modifier.pressable(onCancel).padding(vertical = 4.dp))
+                    Text(if (t.state == "asking") stringResource(R.string.reject) else stringResource(R.string.cancel), style = text(13.sp, 700), modifier = Modifier.pressable(onCancel).padding(vertical = 4.dp))
                 }
             }
+        }
+        if (english && t.state == "failed" && sub.isNotEmpty()) {
+            Text(sub, style = T.bodyMute, modifier = Modifier.padding(start = indexWidth, bottom = 12.dp))
         }
         if (t.running) {
             val p by animateFloatAsState(t.progress, S.gentle(), label = "progress")
@@ -821,12 +856,12 @@ private fun TransferRow(n: Int, t: Transfer, online: Boolean, onCancel: () -> Un
             t.saved.forEachIndexed { i, path ->
                 val dir = t.savedDirs.getOrNull(i) ?: false
                 Row(
-                    Modifier.fillMaxWidth().pressable({ FilesProvider.open(ctx, path, dir) }).padding(start = 40.dp, top = 8.dp, bottom = 8.dp),
+                    Modifier.fillMaxWidth().pressable({ FilesProvider.open(ctx, path, dir) }).padding(start = indexWidth, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(if (dir) "文件夹" else "文件", style = T.monoSmall.copy(color = C.Mute), modifier = Modifier.width(52.dp))
+                    Text(stringResource(if (dir) R.string.folder else R.string.file_label), style = T.monoSmall.copy(color = C.Mute), modifier = Modifier.width(52.dp))
                     Text(path.substringAfterLast('/'), style = text(14.sp, 700), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Text("打开", style = text(13.sp, 700, color = C.Red))
+                    Text(stringResource(R.string.open), style = text(13.sp, 700, color = C.Red))
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -836,10 +871,23 @@ private fun TransferRow(n: Int, t: Transfer, online: Boolean, onCancel: () -> Un
 }
 
 @Composable
+private fun LanguagePicker(model: AppModel, ov: Overview) {
+    Segmented(
+        listOf(
+            stringResource(R.string.system_default) to "auto",
+            stringResource(R.string.chinese) to "zh",
+            stringResource(R.string.english) to "en",
+        ),
+        ov.settings.language,
+    ) { model.setLanguage(it) }
+}
+
+@Composable
 private fun SettingsPage(model: AppModel, ov: Overview, onWipe: () -> Unit) {
     val boot by model.bootOn.collectAsState()
     val pid by model.daemonPid.collectAsState()
     val s = ov.settings
+    val dayOptions = listOf(1, 7, 30).map { pluralStringResource(R.plurals.days, it, it) to it }
     var clearConfirm by remember { mutableStateOf(false) }
     LaunchedEffect(clearConfirm) {
         if (clearConfirm) {
@@ -864,98 +912,103 @@ private fun SettingsPage(model: AppModel, ov: Overview, onWipe: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Pad)) {
         val relay = ov.relay
         val configured = relay?.configured == true
-        Section("连接", if (!configured) "LAN ONLY" else if (relay.connected) "ONLINE" else "OFFLINE")
+        Section(stringResource(R.string.connection), if (!configured) "LAN ONLY" else if (relay.connected) "ONLINE" else "OFFLINE")
         SettingRow(
-            "中转服务器",
-            if (configured) "跨网络同步经过这台服务器转发，它只能看到密文。"
-            else "未配置，只在同一局域网内同步。需要跨网络同步时，在电脑端“设置 → 中转服务器”添加，配置会自动同步到手机。",
+            stringResource(R.string.relay_server),
+            if (configured) stringResource(R.string.relay_info)
+            else stringResource(R.string.no_relay),
             below = {
                 if (configured) {
                     Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(relay.addr, style = T.mono.copy(color = C.Red), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text(if (relay.connected) "已连接" else if (relay.enabled) "连接中" else "本机已关闭", style = text(12.sp, 700))
+                        Text(if (relay.connected) stringResource(R.string.connected) else stringResource(if (relay.enabled) R.string.connecting else R.string.disabled_here), style = text(12.sp, 700))
                     }
                 }
             },
         ) {}
         if (configured) {
-            SettingRow("本机使用中转服务器", "只影响本机：关闭后只在同一局域网内同步。") { Toggle(s.relayEnabled, model::setRelayEnabled) }
+            SettingRow(stringResource(R.string.use_relay), stringResource(R.string.use_relay_info)) { Toggle(s.relayEnabled, model::setRelayEnabled) }
         }
-        SettingRow("局域网直连", "同一网络下设备直接连接，延迟更低。重启守护进程后生效。") {
+        SettingRow(stringResource(R.string.direct_lan), stringResource(R.string.lan_info)) {
             Toggle(s.lanEnabled, { model.saveSettings(s.copy(lanEnabled = it)) })
         }
-        SettingRow("离线信箱", "对方离线时，把小于 256 KB 的内容加密暂存在中转服务器，最长 24 小时。重启守护进程后生效。") {
+        SettingRow(stringResource(R.string.mailbox), stringResource(R.string.mailbox_info)) {
             Toggle(s.mailbox, { model.saveSettings(s.copy(mailbox = it)) })
         }
 
-        Section("同步", if (ov.paused) "PAUSED" else "ACTIVE")
-        SettingRow("暂停同步", "暂停期间既不发送本机复制的内容，也不写入收到的内容。") { Toggle(ov.paused, model::setPaused) }
-        SettingRow("排除的应用", "这些应用复制的内容不会同步（按包名）。密码管理器标记为敏感的内容始终不同步。") {}
+        Section(stringResource(R.string.sync), if (ov.paused) "PAUSED" else "ACTIVE")
+        SettingRow(stringResource(R.string.pause_sync), stringResource(R.string.pause_info)) { Toggle(ov.paused, model::setPaused) }
+        SettingRow(stringResource(R.string.excluded_apps), stringResource(R.string.excluded_info)) {}
         Text(s.excludedApps.joinToString("\n"), style = text(12.sp, 400, F.Mono, line = 19.sp, color = Color(0xFF555555)), modifier = Modifier.padding(bottom = 16.dp))
         Rule()
 
-        Section("文件传输", "${ov.transfers.size} 项")
-        SettingRow("保存位置", "电脑发来的文件直接保存在这里，锁屏时也能接收。", below = {
+        Section(stringResource(R.string.file_transfers), pluralStringResource(R.plurals.transfer_count, ov.transfers.size, ov.transfers.size))
+        SettingRow(stringResource(R.string.save_location), stringResource(R.string.save_location_info), below = {
             Text(ov.receiveDir.ifEmpty { "—" }, style = T.mono.copy(color = C.Red), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }) {}
         val mb = s.relayConfirmMb.takeIf { it > 0 } ?: 50
-        SettingRow("经中转发送前确认", "不在同一局域网、只能经中转服务器发送时，超过 $mb MB 先确认，避免耗费服务器流量。") {
+        SettingRow(stringResource(R.string.confirm_relay), stringResource(R.string.confirm_relay_info, mb)) {
             Toggle(s.relayConfirmMb > 0, { model.saveSettings(s.copy(relayConfirmMb = if (it) mb else 0)) })
         }
-        LimitRow("局域网接收上限", "经局域网发来时，超过这个大小的单个文件拒绝接收。关闭后不限大小。", s.receiveMaxLanMb, 1024) {
+        LimitRow(stringResource(R.string.lan_limit), stringResource(R.string.lan_limit_info), s.receiveMaxLanMb, 1024) {
             model.saveSettings(s.copy(receiveMaxLanMb = it))
         }
-        LimitRow("中转接收上限", "只能经中转发来时，超过这个大小的单个文件拒绝接收。关闭后不限大小。", s.receiveMaxRelayMb, 300) {
+        LimitRow(stringResource(R.string.relay_limit), stringResource(R.string.relay_limit_info), s.receiveMaxRelayMb, 300) {
             model.saveSettings(s.copy(receiveMaxRelayMb = it))
         }
 
         NotifySection()
 
-        Section("AI 发送文件", if (s.agentFiles) "ON" else "OFF")
-        SettingRow("接受 AI 通过 MCP 发送的文件", "打开后，电脑上的 AI 可以经 MCP 把文件发到这台手机，存入 ${Notifier.shortDir(ov.receiveDir)}/AI。") {
+        Section(stringResource(R.string.ai_files), if (s.agentFiles) "ON" else "OFF")
+        SettingRow(stringResource(R.string.accept_ai), stringResource(R.string.accept_ai_info, Notifier.shortDir(ov.receiveDir))) {
             Toggle(s.agentFiles, { model.saveSettings(s.copy(agentFiles = it)) })
         }
 
-        Section("电脑截图", if (s.screenshots) "ON" else "OFF")
+        Section(stringResource(R.string.pc_screenshots), if (s.screenshots) "ON" else "OFF")
         SettingRow(
-            "接收电脑截图",
-            "电脑上也打开“截图自动发到手机”后，电脑截的图会自动保存到 ${Notifier.shortDir(ov.receiveDir)}/screenshot，并出现在相册中。",
+            stringResource(R.string.receive_screenshots),
+            stringResource(R.string.screenshots_info, Notifier.shortDir(ov.receiveDir)),
         ) {
             Toggle(s.screenshots, { model.saveSettings(s.copy(screenshots = it)) })
         }
-        SettingRow("自动清理", "只删除 CopyCat 保存在 screenshot 目录中的截图。下面三项满足任何一项，就从最旧的开始删除。") {}
-        SettingRow("保留时间", "超过这个时间的截图删除。", below = {
+        SettingRow(stringResource(R.string.auto_cleanup), stringResource(R.string.cleanup_info)) {}
+        SettingRow(stringResource(R.string.retention), stringResource(R.string.screenshot_age), below = {
             Box(Modifier.padding(top = 12.dp)) {
-                Segmented(listOf("不限" to 0, "1 天" to 1, "7 天" to 7, "30 天" to 30), s.screenshotKeepDays) { model.saveSettings(s.copy(screenshotKeepDays = it)) }
+                Segmented(listOf(stringResource(R.string.unlimited) to 0) + dayOptions, s.screenshotKeepDays) { model.saveSettings(s.copy(screenshotKeepDays = it)) }
             }
         }) {}
-        SettingRow("最多张数", "超过这个数量时删除较旧的截图。", below = {
+        SettingRow(stringResource(R.string.max_count), stringResource(R.string.max_count_info), below = {
             Box(Modifier.padding(top = 12.dp)) {
-                Segmented(listOf("不限" to 0, "50" to 50, "200" to 200, "1000" to 1000), s.screenshotMaxCount) { model.saveSettings(s.copy(screenshotMaxCount = it)) }
+                Segmented(listOf(stringResource(R.string.unlimited) to 0, "50" to 50, "200" to 200, "1000" to 1000), s.screenshotMaxCount) { model.saveSettings(s.copy(screenshotMaxCount = it)) }
             }
         }) {}
-        SettingRow("最多占用", "截图总大小超过这个值时删除较旧的截图，最新的一张总会保留。", below = {
+        SettingRow(stringResource(R.string.max_space), stringResource(R.string.max_space_info), below = {
             Box(Modifier.padding(top = 12.dp)) {
-                Segmented(listOf("不限" to 0, "200 MB" to 200, "1 GB" to 1024, "5 GB" to 5120), s.screenshotMaxMb) { model.saveSettings(s.copy(screenshotMaxMb = it)) }
+                Segmented(listOf(stringResource(R.string.unlimited) to 0, "200 MB" to 200, "1 GB" to 1024, "5 GB" to 5120), s.screenshotMaxMb) { model.saveSettings(s.copy(screenshotMaxMb = it)) }
             }
         }) {}
 
-        Section("守护进程", if (pid != null) "PID $pid" else "—")
-        SettingRow("开机自启", "由 KernelSU 在开机后拉起守护进程（/data/adb/service.d/copycat.sh，删除即可取消）。") {
+        Section(stringResource(R.string.language), if (english()) "EN" else "ZH")
+        Spacer(Modifier.height(14.dp))
+        LanguagePicker(model, ov)
+        Spacer(Modifier.height(14.dp))
+        Rule()
+        Section(stringResource(R.string.daemon), if (pid != null) "PID $pid" else "—")
+        SettingRow(stringResource(R.string.boot), stringResource(R.string.boot_info)) {
             Toggle(boot == true, model::setBoot, enabled = boot != null)
         }
-        SettingRow("重启守护进程", "修改局域网直连或离线信箱后需要重启。") {
-            GhostButton("重启", model::restartDaemon, icon = Icons.Power)
+        SettingRow(stringResource(R.string.restart_daemon), stringResource(R.string.restart_info)) {
+            GhostButton(stringResource(R.string.restart), model::restartDaemon, icon = Icons.Power)
         }
 
-        Section("历史", "${ov.history.size} 条")
-        SettingRow("保留时间", "超过这个时间的记录自动删除，每台设备最多保留 50、200 或 500 条。", below = {
+        Section(stringResource(R.string.history), pluralStringResource(R.plurals.item_count, ov.history.size, ov.history.size))
+        SettingRow(stringResource(R.string.retention), stringResource(R.string.retention_info), below = {
             Box(Modifier.padding(top = 12.dp)) {
-                Segmented(listOf("1 天" to 1, "7 天" to 7, "30 天" to 30), s.historyDays) { model.saveSettings(s.copy(historyDays = it)) }
+                Segmented(dayOptions, s.historyDays) { model.saveSettings(s.copy(historyDays = it)) }
             }
         }) {}
-        SettingRow("清空所有设备的历史", "同时请在线的其他设备删除全部记录，例如误复制了密码时。离线的设备不受影响。") {
-            GhostButton(if (clearAllConfirm) "确认清空" else "全部清空", {
+        SettingRow(stringResource(R.string.clear_everywhere), stringResource(R.string.clear_everywhere_info)) {
+            GhostButton(stringResource(if (clearAllConfirm) R.string.confirm_clear else R.string.clear_all), {
                 if (clearAllConfirm) {
                     model.clearHistoryEverywhere()
                     clearAllConfirm = false
@@ -964,8 +1017,8 @@ private fun SettingsPage(model: AppModel, ov: Overview, onWipe: () -> Unit) {
                 }
             }, if (clearAllConfirm) C.Red else C.Ink)
         }
-        SettingRow("清空历史", "删除本机保存的全部剪贴板记录，不影响其他设备。") {
-            GhostButton(if (clearConfirm) "确认清空" else "清空", {
+        SettingRow(stringResource(R.string.clear_here), stringResource(R.string.clear_here_info)) {
+            GhostButton(stringResource(if (clearConfirm) R.string.confirm_clear else R.string.clear_history), {
                 if (clearConfirm) {
                     model.clearHistory()
                     clearConfirm = false
@@ -975,9 +1028,9 @@ private fun SettingsPage(model: AppModel, ov: Overview, onWipe: () -> Unit) {
             }, if (clearConfirm) C.Red else C.Ink)
         }
 
-        Section("设备组", "${ov.devices.size} 台")
-        SettingRow("退出设备组", "通知其他设备把本机移出，然后删除本机的设备身份与剪贴板历史，回到初始设置。本机设置与收到的文件保留。") {
-            GhostButton(if (leaveConfirm) "确认退出" else "退出", {
+        Section(stringResource(R.string.device_group), pluralStringResource(R.plurals.device_count, ov.devices.size, ov.devices.size))
+        SettingRow(stringResource(R.string.leave_group), stringResource(R.string.leave_info)) {
+            GhostButton(stringResource(if (leaveConfirm) R.string.confirm_leave else R.string.leave), {
                 if (leaveConfirm) {
                     model.leaveGroup()
                     leaveConfirm = false
@@ -987,12 +1040,12 @@ private fun SettingsPage(model: AppModel, ov: Overview, onWipe: () -> Unit) {
             }, if (leaveConfirm) C.Red else C.Ink)
         }
 
-        Section("卸载", "UNINSTALL")
+        Section(stringResource(R.string.uninstall), "UNINSTALL")
         SettingRow(
-            "清除全部数据",
-            "卸载前请先在这里清除：守护进程的数据保存在 App 目录之外，直接卸载不会删除。已经直接卸载的，重新安装后再来这里清除。",
+            stringResource(R.string.wipe),
+            stringResource(R.string.uninstall_info),
         ) {
-            GhostButton("清除", onWipe, C.Red, icon = Icons.Trash)
+            GhostButton(stringResource(R.string.clear), onWipe, C.Red, icon = Icons.Trash)
         }
         Spacer(Modifier.height(40.dp))
     }
@@ -1020,24 +1073,24 @@ private fun NotifySection() {
         }
     }
 
-    Section("通知", if (progress && live && allowed) "LIVE" else if (progress) "PROGRESS" else "BASIC")
-    SettingRow("传输进度", "收发文件时在通知栏显示进度条，传完自动变成完成提醒。") {
+    Section(stringResource(R.string.notifications), if (progress && live && allowed) "LIVE" else if (progress) "PROGRESS" else "BASIC")
+    SettingRow(stringResource(R.string.transfer_progress), stringResource(R.string.progress_info)) {
         Toggle(progress, {
             progress = it
             NotifyPrefs.setProgress(ctx, it)
         })
     }
     SettingRow(
-        "实时通知",
+        stringResource(R.string.live_updates),
         when {
-            !supported -> "需要 Android 16 及以上（本机 Android ${Build.VERSION.RELEASE}）。"
-            !progress -> "先打开“传输进度”。传输时进度会显示在状态栏胶囊和锁屏顶部。"
-            else -> "传输时进度显示在状态栏胶囊和锁屏顶部，不用下拉通知栏。"
+            !supported -> stringResource(R.string.live_requirements, Build.VERSION.RELEASE)
+            !progress -> stringResource(R.string.live_needs_progress)
+            else -> stringResource(R.string.live_info)
         },
         below = if (supported && progress && live && !allowed) ({
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("系统设置中未允许实时通知", style = text(13.sp, 700, color = C.Red), modifier = Modifier.weight(1f).padding(end = 12.dp))
-                GhostButton("去开启", { openSystem() }, C.Red)
+                Text(stringResource(R.string.live_blocked), style = text(13.sp, 700, color = C.Red), modifier = Modifier.weight(1f).padding(end = 12.dp))
+                GhostButton(stringResource(R.string.enable), { openSystem() }, C.Red)
             }
         }) else null,
     ) {
@@ -1047,7 +1100,7 @@ private fun NotifySection() {
             if (it && !allowed) openSystem()
         }, enabled = supported && progress)
     }
-    SettingRow("电脑截图提醒", "电脑截图自动保存到手机时弹出通知。关闭后照常保存到相册，只在传输页留下记录。") {
+    SettingRow(stringResource(R.string.screenshot_alerts), stringResource(R.string.alerts_info)) {
         Toggle(screenshots, {
             screenshots = it
             NotifyPrefs.setScreenshots(ctx, it)
@@ -1067,13 +1120,15 @@ private fun Section(title: String, aside: String) {
 }
 
 @Composable
-private fun SettingRow(title: String, desc: String, below: (@Composable () -> Unit)? = null, control: @Composable () -> Unit) {
+private fun SettingRow(title: String, desc: String? = null, below: (@Composable () -> Unit)? = null, control: @Composable () -> Unit) {
     Column {
         Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = if (below == null) 16.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 16.dp)) {
                 Text(title, style = text(17.sp, 900))
-                Spacer(Modifier.height(4.dp))
-                Text(desc, style = T.bodyMute)
+                if (desc != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(desc, style = T.bodyMute)
+                }
             }
             control()
         }
@@ -1147,22 +1202,22 @@ private fun PairSheet(model: AppModel, req: PairRequest) {
                 .padding(Pad)
         ) {
             Row(Modifier.fillMaxWidth()) {
-                Text("配对请求", style = T.label)
+                Text(stringResource(R.string.pair_request), style = T.label)
                 Spacer(Modifier.weight(1f))
                 Text(if (req.platform == "android") "ANDROID" else "WINDOWS", style = T.mono)
             }
             Spacer(Modifier.height(4.dp))
             Rule(2.dp)
             Spacer(Modifier.height(14.dp))
-            Text("“${req.name}”请求加入", style = text(28.sp, 900, line = 34.sp))
+            Text(stringResource(R.string.join_request, req.name), style = text(if (LocalConfiguration.current.screenWidthDp < 390) 24.sp else 28.sp, 900, line = 34.sp))
             Spacer(Modifier.height(10.dp))
-            Text("请确认对方屏幕上显示的确认码与下方完全一致。不一致时请拒绝——这可能意味着有人在冒充。", style = T.bodyMute)
+            Text(stringResource(R.string.verify_code), style = T.bodyMute)
             Spacer(Modifier.height(18.dp))
             Text("${req.sas.take(3)} ${req.sas.drop(3)}", style = text(64.sp, 600, F.Mono, (-0.02).em, color = C.Red))
             Spacer(Modifier.height(22.dp))
-            PrimaryButton("确认一致，同意加入", { if (!busy) close(true) }, enabled = !busy, modifier = Modifier.fillMaxWidth())
+            PrimaryButton(stringResource(R.string.approve), { if (!busy) close(true) }, enabled = !busy, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(12.dp))
-            GhostButton("拒绝", { if (!busy) close(false) }, modifier = Modifier.fillMaxWidth())
+            GhostButton(stringResource(R.string.reject), { if (!busy) close(false) }, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -1177,15 +1232,15 @@ private fun JoinWaiting(sas: String?) {
         ) { code ->
             Column(Modifier.fillMaxWidth()) {
                 if (code == null) {
-                    Text("正在连接邀请方…", style = text(22.sp, 900))
+                    Text(stringResource(R.string.connecting_inviter), style = text(22.sp, 900))
                     Spacer(Modifier.height(10.dp))
-                    Text("同一局域网内直接连接，否则经中转服务器，通常几秒钟。", style = T.bodyMute)
+                    Text(stringResource(R.string.connection_path), style = T.bodyMute)
                 } else {
-                    Text("确认码", style = T.label)
+                    Text(stringResource(R.string.confirmation_code), style = T.label)
                     Spacer(Modifier.height(6.dp))
                     Text("${code.take(3)} ${code.drop(3)}", style = text(72.sp, 600, F.Mono, (-0.02).em, 80.sp, C.Red))
                     Spacer(Modifier.height(12.dp))
-                    Text("请在邀请方设备上核对这 6 位数字，一致后点“同意加入”。不一致请在那边拒绝。", style = T.body)
+                    Text(stringResource(R.string.verify_invite), style = T.body)
                 }
             }
         }
@@ -1208,6 +1263,7 @@ private fun Onboarding(model: AppModel, ov: Overview, invite: String?, onInviteC
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val sas by model.joinSas.collectAsState()
+    val english = english()
     var join by rememberSaveable { mutableStateOf(true) }
     var name by rememberSaveable { mutableStateOf(ov.settings.deviceName) }
     var uri by rememberSaveable { mutableStateOf("") }
@@ -1241,24 +1297,36 @@ private fun Onboarding(model: AppModel, ov: Overview, invite: String?, onInviteC
 
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Pad)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            Text("欢迎", style = T.label)
+            Text(stringResource(R.string.welcome), style = T.label)
             Spacer(Modifier.weight(1f))
-            Text("01 / 设置", style = T.mono)
+            Text(stringResource(R.string.setup), style = T.mono)
         }
         Spacer(Modifier.height(14.dp))
         Text("CopyCat", style = text(68.sp, 900, F.Grotesk, (-0.05).em, 70.sp))
         Spacer(Modifier.height(8.dp))
         Box(Modifier.fillMaxWidth(0.72f).height(8.dp).background(C.Red))
         Spacer(Modifier.height(16.dp))
-        Text("在所有设备之间，\n同步剪贴板。", style = text(24.sp, 900, line = 31.sp))
-        Spacer(Modifier.height(30.dp))
+        Text(stringResource(R.string.tagline), style = text(24.sp, 900, line = 31.sp))
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            for ((label, code) in listOf(stringResource(R.string.chinese) to "zh", stringResource(R.string.english) to "en")) {
+                val on = english == (code == "en")
+                Column(Modifier.width(IntrinsicSize.Max).pressable({ if (!on) model.setLanguage(code) }).padding(vertical = 8.dp)) {
+                    Text(label, style = text(14.sp, 700, color = if (on) C.Ink else C.Mute))
+                    Spacer(Modifier.height(3.dp))
+                    Box(Modifier.fillMaxWidth().height(2.dp).background(if (on) C.Red else Color.Transparent))
+                }
+            }
+        }
+        Spacer(Modifier.height(22.dp))
 
         Row(Modifier.fillMaxWidth()) {
-            for ((label, j) in listOf("加入设备组" to true, "创建设备组" to false)) {
+            for ((label, j) in listOf(stringResource(R.string.join_group) to true, stringResource(R.string.create_group) to false)) {
                 val on = join == j
                 val bar by animateFloatAsState(if (on) 1f else 0f, S.bouncy(), label = "tab")
-                Column(Modifier.pressable({ if (!busy) join = j }).padding(end = 22.dp)) {
-                    Text(label, style = text(18.sp, 900, color = if (on) C.Ink else C.Mute))
+                val tab = if (english) Modifier.weight(if (j) 0.48f else 0.52f) else Modifier.padding(end = 22.dp)
+                Column(tab.pressable({ if (!busy) join = j })) {
+                    Text(label, style = text(if (english && LocalConfiguration.current.screenWidthDp < 390) 16.sp else 18.sp, 900, color = if (on) C.Ink else C.Mute))
                     Spacer(Modifier.height(8.dp))
                     Box(Modifier.width(90.dp * bar).height(4.dp).background(C.Red))
                 }
@@ -1271,24 +1339,23 @@ private fun Onboarding(model: AppModel, ov: Overview, invite: String?, onInviteC
             JoinWaiting(sas)
         } else {
             Column(Modifier.graphicsLayer { translationX = shake.value * density }) {
-                Field("本机名称", name, { name = it }, "例如：我的手机")
+                Field(stringResource(R.string.device_name), name, { name = it }, stringResource(R.string.device_example))
                 if (join) {
                     GhostButton(
-                        "扫描电脑上的二维码", { if (name.isNotBlank()) onScan() else error = "请先填写本机名称" },
+                        stringResource(R.string.scan_pc), { if (name.isNotBlank()) onScan() else error = ctx.getString(R.string.name_required) },
                         icon = Icons.Scan, modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(10.dp))
-                    Text("在已加入的设备上点“添加设备”，扫码后会自动发起加入。", style = T.bodyMute)
+                    Text(stringResource(R.string.scan_help), style = T.bodyMute)
                     Spacer(Modifier.height(26.dp))
-                    Field("或粘贴配对码", uri, { uri = it }, "copycat://pair?…", mono = true, minLines = 3)
-                    TextAction("从剪贴板粘贴", Icons.Paste, {
+                    Field(stringResource(R.string.paste_code), uri, { uri = it }, "copycat://pair?…", mono = true, minLines = 3)
+                    TextAction(stringResource(R.string.paste), Icons.Paste, {
                         val cm = ctx.getSystemService(ClipboardManager::class.java)
                         cm.primaryClip?.getItemAt(0)?.text?.toString()?.let { uri = it.trim() }
                     })
                 } else {
                     Text(
-                        "在本机创建设备组，不需要服务器。之后在“设备”页添加设备，同一局域网内的电脑或手机扫码即可加入。" +
-                            "通常在电脑上创建更方便：需要跨网络同步时，在电脑端生成中转服务器的部署密钥。",
+                        stringResource(R.string.create_help),
                         style = T.body,
                     )
                 }
@@ -1302,7 +1369,7 @@ private fun Onboarding(model: AppModel, ov: Overview, invite: String?, onInviteC
         Spacer(Modifier.height(22.dp))
         val ready = name.isNotBlank() && (!join || uri.isNotBlank())
         PrimaryButton(
-            if (busy) (if (join) "等待对方同意…" else "正在创建…") else if (join) "加入" else "创建设备组",
+            if (busy) (stringResource(if (join) R.string.pending_approval else R.string.creating)) else stringResource(if (join) R.string.join else R.string.create_group),
             ::submit,
             enabled = ready && !busy,
             icon = Icons.ArrowRight,
@@ -1310,7 +1377,7 @@ private fun Onboarding(model: AppModel, ov: Overview, invite: String?, onInviteC
         Spacer(Modifier.height(36.dp))
         Rule()
         Spacer(Modifier.height(6.dp))
-        TextAction("卸载前清除本机数据", Icons.Trash, { if (!busy) onWipe() })
+        TextAction(stringResource(R.string.clear_before_uninstall), Icons.Trash, { if (!busy) onWipe() })
         Spacer(Modifier.height(32.dp))
     }
 }

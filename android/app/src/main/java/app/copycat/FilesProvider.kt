@@ -24,13 +24,13 @@ class FilesProvider : ContentProvider() {
     override fun getType(uri: Uri): String = mimeOf(pathOf(uri) ?: "")
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-        if (mode != "r") throw SecurityException("只读")
-        val path = pathOf(uri) ?: throw FileNotFoundException("无效的链接")
+        if (mode != "r") throw SecurityException(Language.resources.getString(R.string.read_only))
+        val path = pathOf(uri) ?: throw FileNotFoundException(Language.resources.getString(R.string.invalid_link))
         return open(path).second
     }
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor {
-        val path = pathOf(uri) ?: throw FileNotFoundException("无效的链接")
+        val path = pathOf(uri) ?: throw FileNotFoundException(Language.resources.getString(R.string.invalid_link))
         val cols = projection ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
         val size by lazy { runCatching { open(path).let { (s, fd) -> fd.close(); s } }.getOrNull() }
         val row = cols.map {
@@ -44,16 +44,16 @@ class FilesProvider : ContentProvider() {
     }
 
     private fun open(path: String): Pair<Long, ParcelFileDescriptor> = runBlocking {
-        val ctx = context ?: throw FileNotFoundException("未就绪")
+        val ctx = context ?: throw FileNotFoundException(Language.resources.getString(R.string.not_ready))
         try {
             withTimeout(15_000) {
-                if (DaemonClient.ensure(ctx) !is DaemonClient.Ensure.Ok) throw FileNotFoundException("守护进程未运行")
+                if (DaemonClient.ensure(ctx) !is DaemonClient.Ensure.Ok) throw FileNotFoundException(Language.resources.getString(R.string.daemon_stopped))
             }
             DaemonClient.openFile(path)
         } catch (e: FileNotFoundException) {
             throw e
         } catch (e: Exception) {
-            throw FileNotFoundException(e.message ?: "无法打开")
+            throw FileNotFoundException(e.message ?: Language.resources.getString(R.string.cannot_open))
         }
     }
 
@@ -77,7 +77,7 @@ class FilesProvider : ContentProvider() {
             try {
                 ctx.startActivity(viewIntent(path, dir))
             } catch (e: ActivityNotFoundException) {
-                Toast.makeText(ctx, if (dir) "没有可以浏览文件夹的应用" else "没有可以打开这种文件的应用", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, if (dir) Language.resources.getString(R.string.no_folder_app) else Language.resources.getString(R.string.no_file_app), Toast.LENGTH_SHORT).show()
             }
         }
 

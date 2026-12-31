@@ -13,12 +13,12 @@ object Root {
             if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) {
                 p.destroyForcibly()
                 p.inputStream.close()
-                Result(-1, "执行超时")
+                Result(-1, Language.resources.getString(R.string.timed_out))
             } else {
                 Result(p.exitValue(), p.inputStream.bufferedReader().use { it.readText().trim() })
             }
         } catch (e: Exception) {
-            Result(-1, e.message ?: "无法执行 su")
+            Result(-1, e.message ?: Language.resources.getString(R.string.su_failed))
         }
     }
 

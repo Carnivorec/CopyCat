@@ -34,10 +34,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import app.copycat.R
+import app.copycat.Language
 import app.copycat.Device
 import app.copycat.Overview
 import app.copycat.Payload
@@ -60,7 +65,7 @@ sealed interface ShareState {
     data class Sent(val device: String) : ShareState
 }
 
-fun names(ds: List<Device>): String = ds.joinToString("、") { it.name }
+fun names(ds: List<Device>): String = ds.joinToString(Language.resources.getString(R.string.list_separator)) { it.name }
 
 fun overLimit(p: Payload, d: Device): Boolean {
     val max = d.maxFile ?: return false
@@ -68,11 +73,11 @@ fun overLimit(p: Payload, d: Device): Boolean {
 }
 
 fun fmtSize(n: Long): String = when {
-    n < 0 -> "大小未知"
+    n < 0 -> Language.resources.getString(R.string.unknown_size)
     n < 1024 -> "$n B"
-    n < 1024 * 1024 -> "%.1f KB".format(n / 1024.0)
-    n < 1024L * 1024 * 1024 -> "%.1f MB".format(n / 1024.0 / 1024)
-    else -> "%.2f GB".format(n / 1024.0 / 1024 / 1024)
+    n < 1024 * 1024 -> "%.1f KB".format(Language.locale, n / 1024.0)
+    n < 1024L * 1024 * 1024 -> "%.1f MB".format(Language.locale, n / 1024.0 / 1024)
+    else -> "%.2f GB".format(Language.locale, n / 1024.0 / 1024 / 1024)
 }
 
 @Composable
@@ -97,8 +102,8 @@ fun ShareSheet(payload: Payload, state: ShareState, onSend: (List<Device>) -> Un
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(11.dp).background(C.Red))
                     Spacer(Modifier.width(9.dp))
-                    Text("发送到电脑", style = T.label, modifier = Modifier.weight(1f))
-                    Box(Modifier.pressable(onClose).padding(4.dp)) { Icon(Icons.X, 20.dp) }
+                    Text(stringResource(R.string.send_to_pc), style = T.label, modifier = Modifier.weight(1f))
+                    Box(Modifier.pressable(onClose).padding(4.dp)) { Icon(Icons.X, 20.dp, description = stringResource(R.string.close)) }
                 }
                 Spacer(Modifier.height(14.dp))
                 Summary(payload)
@@ -110,18 +115,18 @@ fun ShareSheet(payload: Payload, state: ShareState, onSend: (List<Device>) -> Un
                     label = "share",
                 ) { s ->
                     when (s) {
-                        ShareState.Loading -> Text("正在连接守护进程…", style = T.bodyMute, modifier = Modifier.padding(vertical = 18.dp))
+                        ShareState.Loading -> Text(stringResource(R.string.connecting_share), style = T.bodyMute, modifier = Modifier.padding(vertical = 18.dp))
                         is ShareState.Error -> Column {
                             Text(s.message, style = text(15.sp, 700, color = C.Red, line = 22.sp))
                             Spacer(Modifier.height(16.dp))
-                            GhostButton("关闭", onClose)
+                            GhostButton(stringResource(R.string.close), onClose)
                         }
                         is ShareState.Pick -> Picker(payload, s, onSend)
-                        is ShareState.Sending -> Text("正在交给 ${s.device}…", style = text(22.sp, 900), modifier = Modifier.padding(vertical = 18.dp))
+                        is ShareState.Sending -> Text(stringResource(R.string.handing_off, s.device), style = text(22.sp, 900), modifier = Modifier.padding(vertical = 18.dp))
                         is ShareState.Sent -> Row(Modifier.padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Check, 26.dp, C.Red)
                             Spacer(Modifier.width(10.dp))
-                            Text("已开始发送给 ${s.device}", style = text(22.sp, 900), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(stringResource(R.string.send_started, s.device), style = text(22.sp, 900), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -135,7 +140,7 @@ private fun Summary(p: Payload) {
     when (p) {
         is Payload.Text -> {
             val link = Regex("https?://\\S+", RegexOption.IGNORE_CASE).containsMatchIn(p.text)
-            Text(if (link) "链接" else "文字", style = T.monoSmall.copy(color = C.Red))
+            Text(if (link) stringResource(R.string.link) else stringResource(R.string.plain_text), style = T.monoSmall.copy(color = C.Red))
             Spacer(Modifier.height(6.dp))
             Text(p.text, style = text(20.sp, 700, line = 27.sp), maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
@@ -144,19 +149,20 @@ private fun Summary(p: Payload) {
                 Text("${p.items.size}", style = text(64.sp, 900, F.Grotesk, (-0.05).em, 60.sp))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.padding(bottom = 6.dp)) {
-                    Text("个文件", style = text(15.sp, 900))
-                    Text(if (p.items.any { it.size < 0 }) "大小未知" else fmtSize(p.total), style = T.mono)
+                    Text(pluralStringResource(R.plurals.files_label, p.items.size), style = text(15.sp, 900))
+                    Text(if (p.items.any { it.size < 0 }) stringResource(R.string.unknown_size) else fmtSize(p.total), style = T.mono)
                 }
             }
             Spacer(Modifier.height(8.dp))
             for (item in p.items.take(3)) Text(item.name, style = text(14.sp, line = 21.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (p.items.size > 3) Text("等 ${p.items.size} 项", style = text(14.sp, color = C.Mute, line = 21.sp))
+            if (p.items.size > 3) Text(pluralStringResource(R.plurals.items_total, p.items.size, p.items.size), style = text(14.sp, color = C.Mute, line = 21.sp))
         }
     }
 }
 
 @Composable
 private fun Picker(payload: Payload, s: ShareState.Pick, onSend: (List<Device>) -> Unit) {
+    val ctx = LocalContext.current
     val others = s.ov.others
     var picked by remember(s.selected) {
         mutableStateOf(s.selected ?: setOfNotNull(others.sortedBy { if (it.lan) 0 else if (it.relay) 1 else 2 }.firstOrNull()?.id))
@@ -165,11 +171,11 @@ private fun Picker(payload: Payload, s: ShareState.Pick, onSend: (List<Device>) 
     val many = others.size > 1
     Column {
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-            Text(if (many) "发送给（可多选）" else "发送给", style = T.label, modifier = Modifier.weight(1f))
-            Text(if (many) "${targets.size} / ${others.size} SELECTED" else "${others.size} DEVICES", style = T.mono)
+            Text(if (many) stringResource(R.string.send_multiple) else stringResource(R.string.send_to), style = T.label, modifier = Modifier.weight(1f))
+            Text(if (many) "${targets.size} / ${others.size} SELECTED" else pluralStringResource(R.plurals.share_device_count, others.size, others.size), style = T.mono)
         }
         Rule(2.dp)
-        if (others.isEmpty()) Text("还没有其他设备，请先在 CopyCat 里添加。", style = T.bodyMute, modifier = Modifier.padding(vertical = 14.dp))
+        if (others.isEmpty()) Text(stringResource(R.string.no_devices), style = T.bodyMute, modifier = Modifier.padding(vertical = 14.dp))
         for (d in others) {
             val on = d.id in picked
             Row(
@@ -180,9 +186,9 @@ private fun Picker(payload: Payload, s: ShareState.Pick, onSend: (List<Device>) 
                 Spacer(Modifier.width(12.dp))
                 Text(d.name, style = text(18.sp, 900), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 val (label, color) = when {
-                    d.lan -> "局域网" to C.Red
-                    d.relay -> "经中转" to C.Ink
-                    else -> "离线" to C.Mute
+                    d.lan -> stringResource(R.string.lan) to C.Red
+                    d.relay -> stringResource(R.string.via_relay) to C.Ink
+                    else -> stringResource(R.string.offline) to C.Mute
                 }
                 Text(label, style = T.mono.copy(color = color))
             }
@@ -195,10 +201,13 @@ private fun Picker(payload: Payload, s: ShareState.Pick, onSend: (List<Device>) 
         val blocked = tooBig.isNotEmpty()
         val note = when {
             s.error != null -> s.error
-            blocked -> "有文件超过 " + tooBig.joinToString("、") { "${it.name} 的接收上限（${fmtSize(it.maxFile ?: 0)}）" } + "，可以在对方的设置中调整。"
-            confirming -> "只能经中转服务器发送，会占用服务器流量。再点一次确认。"
-            relay.isNotEmpty() -> if (targets.size > 1) "${names(relay)} 不在同一局域网，将经中转服务器发送。" else "不在同一局域网，将经中转服务器发送。"
-            offline.isNotEmpty() -> "${names(offline)} 不在线，上线后自动发送（最多等 30 分钟）。"
+            blocked -> {
+                val limits = tooBig.joinToString(Language.resources.getString(R.string.list_separator)) { ctx.getString(R.string.limit_for, it.name, fmtSize(it.maxFile ?: 0)) }
+                stringResource(R.string.over_limit, limits)
+            }
+            confirming -> stringResource(R.string.confirm_bandwidth)
+            relay.isNotEmpty() -> if (targets.size > 1) stringResource(R.string.relay_targets, names(relay)) else stringResource(R.string.relay_only)
+            offline.isNotEmpty() -> stringResource(R.string.offline_targets, names(offline))
             else -> null
         }
         if (note != null) {
@@ -210,11 +219,11 @@ private fun Picker(payload: Payload, s: ShareState.Pick, onSend: (List<Device>) 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PrimaryButton(
                 when {
-                    others.isEmpty() -> "没有可发送的设备"
-                    targets.isEmpty() -> "选择要发送的设备"
-                    confirming -> "确认经中转发送"
-                    targets.size == 1 -> "发送给 ${targets[0].name}"
-                    else -> "发送给 ${targets.size} 台设备"
+                    others.isEmpty() -> stringResource(R.string.no_targets)
+                    targets.isEmpty() -> stringResource(R.string.select_targets)
+                    confirming -> stringResource(R.string.confirm_via_relay)
+                    targets.size == 1 -> stringResource(R.string.send_target, targets[0].name)
+                    else -> pluralStringResource(R.plurals.send_count, targets.size, targets.size)
                 },
                 { if (targets.isNotEmpty() && !blocked) onSend(targets) },
                 enabled = targets.isNotEmpty() && !blocked,

@@ -22,7 +22,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
 sealed interface Payload {
     data class Files(val items: List<Item>) : Payload {
@@ -55,12 +54,14 @@ class ShareActivity : ComponentActivity() {
 
     private suspend fun showShare(payload: Payload?, allowAutoSend: Boolean) {
         if (payload == null) {
-            Toast.makeText(this, "没有可以发送的内容", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, Language.resources.getString(R.string.no_content), Toast.LENGTH_SHORT).show()
             finish()
             return
         }
         setContent {
-            ShareSheet(payload, state.value, onSend = { send(payload, it) }, onClose = ::finish)
+            Language.Content {
+                ShareSheet(payload, state.value, onSend = { send(payload, it) }, onClose = ::finish)
+            }
         }
         load(payload, allowAutoSend)
     }
@@ -71,17 +72,17 @@ class ShareActivity : ComponentActivity() {
             state.value = ShareState.Error(
                 when (ensured) {
                     is DaemonClient.Ensure.Failed -> ensured.reason
-                    else -> "需要 Root 权限才能运行 CopyCat 的守护进程"
+                    else -> Language.resources.getString(R.string.share_root)
                 },
             )
             return
         }
-        val ov = runCatching { Parse.overview(DaemonClient.request("overview") as JSONObject) }.getOrElse {
-            state.value = ShareState.Error(it.message ?: "读取设备失败")
+        val ov = runCatching { DaemonClient.overview() }.getOrElse {
+            state.value = ShareState.Error(it.message ?: Language.resources.getString(R.string.read_devices_failed))
             return
         }
         if (!ov.initialized) {
-            state.value = ShareState.Error("这台手机还没有加入设备组，请先打开 CopyCat 完成配对")
+            state.value = ShareState.Error(Language.resources.getString(R.string.pair_first))
             return
         }
         val ready = ShareState.Pick(ov)
@@ -112,8 +113,8 @@ class ShareActivity : ComponentActivity() {
                     throw e
                 } catch (e: Exception) {
                     failed += t
-                    val msg = e.message ?: "发送失败"
-                    errors += if (targets.size > 1) "${t.name}：$msg" else msg
+                    val msg = e.message ?: Language.resources.getString(R.string.send_failed)
+                    errors += if (targets.size > 1) Language.resources.getString(R.string.device_error, t.name, msg) else msg
                 }
             }
             if (failed.isEmpty()) {
@@ -122,8 +123,8 @@ class ShareActivity : ComponentActivity() {
                 finish()
                 return@launch
             }
-            val done = if (ok.isEmpty()) "" else "已开始发送给 ${names(ok)}。"
-            state.value = pick.copy(selected = failed.map { it.id }.toSet(), confirming = false, error = done + errors.joinToString("；"))
+            val done = if (ok.isEmpty()) "" else Language.resources.getString(R.string.sent_partial, names(ok))
+            state.value = pick.copy(selected = failed.map { it.id }.toSet(), confirming = false, error = done + errors.joinToString(Language.resources.getString(R.string.error_separator)))
         }
     }
 
@@ -145,11 +146,11 @@ class ShareActivity : ComponentActivity() {
     }
 
     private fun open(item: Payload.Item): android.os.ParcelFileDescriptor = try {
-        contentResolver.openFileDescriptor(item.uri, "r") ?: throw DaemonException("无法读取“${item.name}”")
+        contentResolver.openFileDescriptor(item.uri, "r") ?: throw DaemonException(Language.resources.getString(R.string.read_failed, item.name))
     } catch (e: SecurityException) {
-        throw DaemonException("无法读取“${item.name}”：分享它的应用没有授予访问权限")
+        throw DaemonException(Language.resources.getString(R.string.read_denied, item.name))
     } catch (e: java.io.FileNotFoundException) {
-        throw DaemonException("找不到“${item.name}”，它可能已被删除")
+        throw DaemonException(Language.resources.getString(R.string.file_missing, item.name))
     }
 
     private fun parse(intent: Intent?): Payload? {
@@ -177,7 +178,7 @@ class ShareActivity : ComponentActivity() {
                 }
             }
         }
-        val fallback = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "分享的文件 ${index + 1}"
+        val fallback = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: Language.resources.getString(R.string.shared_file, index + 1)
         return Payload.Item(uri, name?.takeIf { it.isNotBlank() } ?: fallback, size)
     }
 }

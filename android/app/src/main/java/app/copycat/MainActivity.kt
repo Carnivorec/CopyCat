@@ -28,7 +28,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(bars, bars)
         handle(intent)
         setContent {
-            Root(model, pendingInvite.value, { pendingInvite.value = null }, openPage.value, { openPage.value = null })
+            Language.Content {
+                Root(model, pendingInvite.value, { pendingInvite.value = null }, openPage.value, { openPage.value = null })
+            }
         }
         if (Build.VERSION.SDK_INT >= 33 && savedInstanceState == null &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -52,7 +54,7 @@ class MainActivity : ComponentActivity() {
         val uri = intent?.data ?: return
         if (uri.scheme != "copycat") return
         if (model.overview.value?.initialized == true) {
-            model.toast("本机已经加入设备组")
+            model.toast(Language.resources.getString(R.string.already_joined))
         } else {
             pendingInvite.value = uri.toString()
         }

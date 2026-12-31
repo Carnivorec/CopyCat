@@ -13,6 +13,7 @@
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
     <application
+        android:name=".CopyCatApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="CopyCat"
@@ -41,7 +42,7 @@
         <activity
             android:name=".ShareActivity"
             android:exported="true"
-            android:label="发送到电脑"
+            android:label="@string/send_to_pc"
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:theme="@style/Theme.CopyCat.Sheet">
@@ -82,7 +83,7 @@
             android:name=".PauseTile"
             android:exported="true"
             android:icon="@drawable/ic_notify"
-            android:label="暂停同步"
+            android:label="@string/pause_sync"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

@@ -29,13 +29,13 @@ object Notifier {
             MediaScannerConnection.scanFile(ctx.applicationContext, t.saved.toTypedArray(), null, null)
             return null
         }
-        val what = if (t.count == 1) t.title else "${t.count} 个文件"
+        val what = if (t.count == 1) t.title else Language.resources.getQuantityString(R.plurals.file_count, t.count, t.count)
         val (title, body) = when {
-            t.kind == "screenshot" && !t.outgoing && t.state == "done" -> "收到电脑截图" to "来自 ${t.device} · 保存在 ${shortDir(t.dir)}"
-            t.kind == "agent" && !t.outgoing && t.state == "done" -> "AI 发来 $what" to "来自 ${t.device} · 保存在 ${shortDir(t.dir)}"
-            !t.outgoing && t.state == "done" -> "已收到 $what" to "来自 ${t.device} · 保存在 ${shortDir(t.dir)}"
-            t.outgoing && t.state == "done" -> (if (t.text != null) "已分享给 ${t.device}" else "已发送给 ${t.device}") to t.title
-            t.state == "failed" -> "${if (t.outgoing) "发送给" else "接收自"} ${t.device} 失败" to (t.error ?: "传输中断")
+            t.kind == "screenshot" && !t.outgoing && t.state == "done" -> Language.resources.getString(R.string.received_screenshot) to Language.resources.getString(R.string.saved_from, t.device, shortDir(t.dir))
+            t.kind == "agent" && !t.outgoing && t.state == "done" -> Language.resources.getString(R.string.ai_sent, what) to Language.resources.getString(R.string.saved_from, t.device, shortDir(t.dir))
+            !t.outgoing && t.state == "done" -> Language.resources.getString(R.string.received_item, what) to Language.resources.getString(R.string.saved_from, t.device, shortDir(t.dir))
+            t.outgoing && t.state == "done" -> Language.resources.getString(if (t.text != null) R.string.shared_with else R.string.sent_to, t.device) to t.title
+            t.state == "failed" -> Language.resources.getString(if (t.outgoing) R.string.send_to_failed else R.string.receive_failed, t.device) to (t.error ?: Language.resources.getString(R.string.interrupted))
             else -> return null
         }
         if (!t.outgoing && t.state == "done" && t.saved.isNotEmpty()) {
@@ -48,20 +48,20 @@ object Notifier {
 
     fun progress(ctx: Context, t: Transfer): Notification? {
         if (!NotifyPrefs.progress(ctx)) return null
-        val what = if (t.count == 1) t.title else "${t.count} 个文件"
+        val what = if (t.count == 1) t.title else Language.resources.getQuantityString(R.plurals.file_count, t.count, t.count)
         val title = when {
-            t.outgoing -> "正在发送给 ${t.device}"
-            t.kind == "agent" -> "AI 正在发来 $what"
-            else -> "正在接收 $what"
+            t.outgoing -> Language.resources.getString(R.string.sending_to, t.device)
+            t.kind == "agent" -> Language.resources.getString(R.string.ai_sending, what)
+            else -> Language.resources.getString(R.string.receiving, what)
         }
         val pct = (t.progress * 100).toInt().coerceIn(0, 100)
         val indeterminate = t.state != "active" || t.total <= 0
         val status = when (t.state) {
-            "preparing" -> "准备中"
-            "waiting" -> if (t.outgoing) "等待对方" else "已暂停"
+            "preparing" -> Language.resources.getString(R.string.preparing)
+            "waiting" -> if (t.outgoing) Language.resources.getString(R.string.waiting_peer) else Language.resources.getString(R.string.paused)
             else -> listOfNotNull("$pct%", "${fmtSize(t.done)} / ${fmtSize(t.total)}", t.rate.takeIf { it > 0 }?.let { "${fmtSize(it)}/s" }).joinToString(" · ")
         }
-        val body = if (t.outgoing) "$what · $status" else "来自 ${t.device} · $status"
+        val body = if (t.outgoing) "$what · $status" else Language.resources.getString(R.string.from_status, t.device, status)
         channel(ctx)
         val b = Notification.Builder(ctx, PROGRESS_CHANNEL)
             .setSmallIcon(R.drawable.ic_notify)
@@ -73,7 +73,7 @@ object Notifier {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setPublicVersion(publicVersion(ctx, PROGRESS_CHANNEL, "正在传输文件"))
+            .setPublicVersion(publicVersion(ctx, PROGRESS_CHANNEL, Language.resources.getString(R.string.transferring)))
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
             b.setStyle(
@@ -85,7 +85,7 @@ object Notifier {
             )
             if (NotifyPrefs.live(ctx)) {
                 b.extras.putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true)
-                b.setShortCriticalText(if (indeterminate) (if (t.outgoing) "发送" else "接收") else "$pct%")
+                b.setShortCriticalText(if (indeterminate) (if (t.outgoing) Language.resources.getString(R.string.send) else Language.resources.getString(R.string.receive)) else "$pct%")
             }
         } else {
             b.setProgress(100, pct, indeterminate)
@@ -104,16 +104,16 @@ object Notifier {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
             runCatching { ctx.getSystemService(NotificationManager::class.java).canPostPromotedNotifications() }.getOrDefault(false)
 
-    fun shortDir(dir: String?): String = dir?.removePrefix("/storage/emulated/0/")?.removePrefix("/sdcard/") ?: "下载目录"
+    fun shortDir(dir: String?): String = dir?.removePrefix("/storage/emulated/0/")?.removePrefix("/sdcard/") ?: Language.resources.getString(R.string.downloads)
 
     fun channel(ctx: Context): String {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.deleteNotificationChannel(OLD_CHANNEL)
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, "文件传输", NotificationManager.IMPORTANCE_HIGH).apply { description = "文件收发完成或失败时提醒" },
+            NotificationChannel(CHANNEL, Language.resources.getString(R.string.file_transfers), NotificationManager.IMPORTANCE_HIGH).apply { description = Language.resources.getString(R.string.alerts_desc) },
         )
         nm.createNotificationChannel(
-            NotificationChannel(PROGRESS_CHANNEL, "传输进度", NotificationManager.IMPORTANCE_LOW).apply { description = "收发文件时显示进度条" },
+            NotificationChannel(PROGRESS_CHANNEL, Language.resources.getString(R.string.transfer_progress), NotificationManager.IMPORTANCE_LOW).apply { description = Language.resources.getString(R.string.progress_desc) },
         )
         return CHANNEL
     }
@@ -131,7 +131,7 @@ object Notifier {
             .setContentIntent(pi)
             .setAutoCancel(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setPublicVersion(publicVersion(ctx, CHANNEL, "文件传输有新消息"))
+            .setPublicVersion(publicVersion(ctx, CHANNEL, Language.resources.getString(R.string.transfer_update)))
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
     }

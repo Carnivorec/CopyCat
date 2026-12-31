@@ -75,7 +75,7 @@ object DaemonClient {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Ensure.Failed(e.message ?: "安装启动脚本失败")
+            Ensure.Failed(e.message ?: Language.resources.getString(R.string.install_failed))
         }
     }
 
@@ -91,13 +91,19 @@ object DaemonClient {
             "mkdir -p ${Protocol.ROOT_DIR} && chmod 700 ${Protocol.ROOT_DIR} && " +
                 "cp '${script.absolutePath}' $dst.new && chmod 700 $dst.new && mv -f $dst.new $dst && sh $dst attach"
         )
-        if (r.code != 0) return Ensure.Failed(r.out.ifEmpty { "启动脚本执行失败" })
+        if (r.code != 0) return Ensure.Failed(Language.message(r.out).ifEmpty { Language.resources.getString(R.string.script_failed) })
         val ok = withTimeoutOrNull(15_000) { binder.first { it?.isBinderAlive == true } }
-        return if (ok != null) Ensure.Ok else Ensure.Failed("守护进程没有响应，请查看 ${Protocol.DATA_DIR}/daemon.log")
+        return if (ok != null) Ensure.Ok else Ensure.Failed(Language.resources.getString(R.string.no_response, Protocol.DATA_DIR))
+    }
+
+    suspend fun overview(): Overview {
+        val ov = Parse.overview(request("overview") as JSONObject)
+        Language.sync(ov.settings.language, ov.language)
+        return ov
     }
 
     suspend fun request(cmd: String, vararg args: Pair<String, Any?>): Any? = withContext(Dispatchers.IO) {
-        val b = binder.value ?: throw DaemonException("守护进程未连接")
+        val b = binder.value ?: throw DaemonException(Language.resources.getString(R.string.daemon_disconnected))
         val req = JSONObject().put("cmd", cmd)
         for ((k, v) in args) req.put(k, v ?: JSONObject.NULL)
         val p = Parcel.obtain()
@@ -109,7 +115,7 @@ object DaemonClient {
             r.readException()
             Protocol.readJson(r)
         } catch (e: Exception) {
-            throw DaemonException("与守护进程通信失败：${e.message}")
+            throw DaemonException(Language.resources.getString(R.string.communication_failed, Language.message(e.message.orEmpty())))
         } finally {
             p.recycle()
             r.recycle()
@@ -120,7 +126,7 @@ object DaemonClient {
     }
 
     suspend fun sendFiles(device: String, files: List<Pair<String, android.os.ParcelFileDescriptor>>): String = withContext(Dispatchers.IO) {
-        val b = binder.value ?: throw DaemonException("守护进程未连接")
+        val b = binder.value ?: throw DaemonException(Language.resources.getString(R.string.daemon_disconnected))
         val p = Parcel.obtain()
         val r = Parcel.obtain()
         val resp = try {
@@ -133,7 +139,7 @@ object DaemonClient {
             r.readException()
             r.readString() ?: "{}"
         } catch (e: Exception) {
-            throw DaemonException("与守护进程通信失败：${e.message}")
+            throw DaemonException(Language.resources.getString(R.string.communication_failed, Language.message(e.message.orEmpty())))
         } finally {
             p.recycle()
             r.recycle()
@@ -144,7 +150,7 @@ object DaemonClient {
     }
 
     suspend fun openFile(path: String): Pair<Long, android.os.ParcelFileDescriptor> = withContext(Dispatchers.IO) {
-        val b = binder.value ?: throw DaemonException("守护进程未连接")
+        val b = binder.value ?: throw DaemonException(Language.resources.getString(R.string.daemon_disconnected))
         val p = Parcel.obtain()
         val r = Parcel.obtain()
         try {
@@ -157,7 +163,7 @@ object DaemonClient {
         } catch (e: DaemonException) {
             throw e
         } catch (e: Exception) {
-            throw DaemonException(e.message ?: "无法打开文件")
+            throw DaemonException(e.message?.let(Language::message) ?: Language.resources.getString(R.string.open_failed))
         } finally {
             p.recycle()
             r.recycle()
