@@ -2,11 +2,21 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+say() {
+    if [[ "${COPYCAT_LANG:-en}" == zh* ]]; then
+        echo "$1"
+    else
+        echo "$2"
+    fi
+}
+
 KEY=$(sed -nE 's/^ *COPYCAT_RELAY_KEY: *"([^"]*)".*$/\1/p' compose.yml | head -n1)
 PORT=$(sed -nE 's/^ *- "([0-9]+):8443\/udp"$/\1/p' compose.yml | head -n1)
 if [[ "$KEY" != ccr1-* ]]; then
-    echo "compose.yml 中没有中转密钥（COPYCAT_RELAY_KEY）。" >&2
-    echo "请在 CopyCat 电脑端“设置 → 中转服务器”中导出部署包，或把生成的密钥填入后重新运行。" >&2
+    say "compose.yml 中没有中转密钥（COPYCAT_RELAY_KEY）。" \
+        "compose.yml has no relay key (COPYCAT_RELAY_KEY)." >&2
+    say "请在 CopyCat 电脑端“设置 → 中转服务器”中导出部署包，或把生成的密钥填入后重新运行。" \
+        "Export the deployment package from “Settings → Relay server” in CopyCat on your PC, or fill in the generated key, then run this again." >&2
     exit 1
 fi
 PORT="${PORT:-${COPYCAT_PORT:-8443}}"
@@ -42,14 +52,17 @@ case "$MODE" in
         IMAGE=$(sed -nE 's/^ *image: *([^ ]+)$/\1/p' compose.yml | head -n1)
         if ! $SUDO docker compose pull; then
             if [[ ! -d bin ]]; then
-                echo "拉取镜像 $IMAGE 失败，目录中也没有 bin/，无法在本机构建。请从 CopyCat 电脑端导出完整的部署包。" >&2
+                say "拉取镜像 $IMAGE 失败，目录中也没有 bin/，无法在本机构建。请从 CopyCat 电脑端导出完整的部署包。" \
+                    "Couldn’t pull the image $IMAGE, and there is no bin/ folder to build it from. Export the full deployment package from CopyCat on your PC." >&2
                 exit 1
             fi
             if [[ -z "$ARCH" ]]; then
-                echo "不支持的 CPU 架构：$(uname -m)（只提供 amd64 与 arm64）" >&2
+                say "不支持的 CPU 架构：$(uname -m)（只提供 amd64 与 arm64）" \
+                    "Unsupported CPU architecture: $(uname -m) (only amd64 and arm64 are available)" >&2
                 exit 1
             fi
-            echo "拉取镜像失败，改用部署包里的程序在本机构建 $IMAGE ……"
+            say "拉取镜像失败，改用部署包里的程序在本机构建 $IMAGE ……" \
+                "Couldn’t pull the image. Building $IMAGE here from the package instead..."
             $SUDO chmod 0755 bin/*/copycat-relay
             $SUDO docker build --build-arg "TARGETARCH=$ARCH" -t "$IMAGE" .
         fi
@@ -65,19 +78,22 @@ case "$MODE" in
         fi
         sleep 2
         $SUDO docker compose logs --tail 5 relay
-        LOGS="docker compose logs -f（在本目录执行）"
+        LOGS=$(say "docker compose logs -f（在本目录执行）" "docker compose logs -f (run it in this folder)")
         ;;
     systemd)
         if ! command -v systemctl >/dev/null 2>&1; then
-            echo "这台服务器既没有 Docker 也没有 systemd，无法自动部署。" >&2
+            say "这台服务器既没有 Docker 也没有 systemd，无法自动部署。" \
+                "This server has neither Docker nor systemd, so it can’t be set up automatically." >&2
             exit 1
         fi
         if [[ -z "$ARCH" ]]; then
-            echo "不支持的 CPU 架构：$(uname -m)（只提供 amd64 与 arm64）" >&2
+            say "不支持的 CPU 架构：$(uname -m)（只提供 amd64 与 arm64）" \
+                "Unsupported CPU architecture: $(uname -m) (only amd64 and arm64 are available)" >&2
             exit 1
         fi
         if [[ ! -f "bin/$ARCH/copycat-relay" ]]; then
-            echo "目录中缺少 bin/$ARCH/copycat-relay，请从 CopyCat 电脑端导出完整的部署包。" >&2
+            say "目录中缺少 bin/$ARCH/copycat-relay，请从 CopyCat 电脑端导出完整的部署包。" \
+                "bin/$ARCH/copycat-relay is missing. Export the full deployment package from CopyCat on your PC." >&2
             exit 1
         fi
         id copycat >/dev/null 2>&1 || $SUDO useradd --system --no-create-home --shell /usr/sbin/nologin copycat
@@ -93,18 +109,21 @@ case "$MODE" in
         LOGS="journalctl -u copycat-relay -f"
         ;;
     *)
-        echo "用法：bash setup.sh [docker|systemd]" >&2
+        say "用法：bash setup.sh [docker|systemd]" \
+            "Usage: bash setup.sh [docker|systemd]" >&2
         exit 1
         ;;
 esac
 
-cat <<EOF
-
-完成。中转服务器已在端口 $PORT 上运行（上面的日志中应有“中转服务器已启动”）。
-云服务商的安全组需放行 UDP $PORT 与 TCP $PORT；
-域名托管在 Cloudflare 时，中转子域名必须设为“仅 DNS”（灰色云朵）。
-查看日志：$LOGS
-EOF
+echo
+say "完成。中转服务器已在端口 $PORT 上运行（上面的日志中应有“中转服务器已启动”）。" \
+    "Done. The relay is running on port $PORT. The log above should include “中转服务器已启动” (relay started)."
+say "云服务商的安全组需放行 UDP $PORT 与 TCP $PORT；" \
+    "Open UDP $PORT and TCP $PORT in your provider’s security group."
+say "域名托管在 Cloudflare 时，中转子域名必须设为“仅 DNS”（灰色云朵）。" \
+    "If your domain is on Cloudflare, set the relay’s record to “DNS only” (grey cloud)."
+say "查看日志：$LOGS" "View logs: $LOGS"
 if [[ $UFW -eq 0 ]]; then
-    echo "本机没有启用 ufw；如果使用 firewalld 等其他防火墙，需自行放行 UDP $PORT 与 TCP $PORT。"
+    say "本机没有启用 ufw；如果使用 firewalld 等其他防火墙，需自行放行 UDP $PORT 与 TCP $PORT。" \
+        "ufw isn’t active here. If you use another firewall such as firewalld, open UDP $PORT and TCP $PORT yourself."
 fi

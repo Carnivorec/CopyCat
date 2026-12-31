@@ -2,12 +2,21 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+say() {
+    if [[ "${COPYCAT_LANG:-en}" == zh* ]]; then
+        echo "$1"
+    else
+        echo "$2"
+    fi
+}
+
 PURGE=0
 case "${1:-}" in
     "") ;;
     --purge) PURGE=1 ;;
     *)
-        echo "用法：bash uninstall.sh [--purge]" >&2
+        say "用法：bash uninstall.sh [--purge]" \
+            "Usage: bash uninstall.sh [--purge]" >&2
         exit 1
         ;;
 esac
@@ -29,7 +38,8 @@ if command -v docker >/dev/null 2>&1 && [[ -n "$($SUDO docker ps -aq -f name=^co
             $SUDO rm -rf ./data
         fi
     fi
-    echo "已移除 Docker 容器 copycat-relay。"
+    say "已移除 Docker 容器 copycat-relay。" \
+        "Removed the Docker container copycat-relay."
 fi
 
 if [[ -f /etc/systemd/system/copycat-relay.service ]]; then
@@ -44,7 +54,8 @@ if [[ -f /etc/systemd/system/copycat-relay.service ]]; then
     if [[ $PURGE -eq 1 ]]; then
         $SUDO rm -rf /var/lib/copycat-relay
     fi
-    echo "已移除 systemd 服务 copycat-relay。"
+    say "已移除 systemd 服务 copycat-relay。" \
+        "Removed the systemd service copycat-relay."
 fi
 
 if command -v ufw >/dev/null 2>&1 && $SUDO ufw status | grep -q "Status: active"; then
@@ -53,21 +64,27 @@ if command -v ufw >/dev/null 2>&1 && $SUDO ufw status | grep -q "Status: active"
         $SUDO ufw --force delete "$n" >/dev/null
     done
     if [[ -n "$RULES" ]]; then
-        echo "已删除 ufw 中的 $(wc -w <<<"$RULES") 条放行规则。"
+        COUNT=$(wc -w <<<"$RULES")
+        say "已删除 ufw 中的 $COUNT 条放行规则。" "Removed ufw rules: $COUNT."
     fi
 fi
 
 if [[ $FOUND -eq 0 ]]; then
-    echo "本机上没有找到已部署的 CopyCat 中转服务器。"
+    say "本机上没有找到已部署的 CopyCat 中转服务器。" \
+        "No CopyCat relay found on this server."
     exit 0
 fi
 
 echo
 if [[ $PURGE -eq 1 ]]; then
-    echo "卸载完成，数据与镜像已删除，部署包目录可以直接删除。"
+    say "卸载完成，数据与镜像已删除，部署包目录可以直接删除。" \
+        "Uninstalled. The data and image are deleted, and you can delete this folder too."
 elif [[ -d data ]]; then
-    echo "卸载完成，数据保留在本目录的 data 文件夹中，想留着数据就不要删除本目录（重新运行 setup.sh 即可恢复）；要连同数据一起删除，运行 bash uninstall.sh --purge。"
+    say "卸载完成，数据保留在本目录的 data 文件夹中，想留着数据就不要删除本目录（重新运行 setup.sh 即可恢复）；要连同数据一起删除，运行 bash uninstall.sh --purge。" \
+        "Uninstalled. Your data is still in the data folder here, so keep this folder if you want it (run setup.sh again to restore). To delete the data too, run bash uninstall.sh --purge."
 else
-    echo "卸载完成，数据已保留（重新运行 setup.sh 即可恢复）；要连同数据一起删除，运行 bash uninstall.sh --purge。"
+    say "卸载完成，数据已保留（重新运行 setup.sh 即可恢复）；要连同数据一起删除，运行 bash uninstall.sh --purge。" \
+        "Uninstalled. Your data is kept (run setup.sh again to restore). To delete it too, run bash uninstall.sh --purge."
 fi
-echo "别忘了在云服务商的安全组中撤销对中转端口的放行。"
+say "别忘了在云服务商的安全组中撤销对中转端口的放行。" \
+    "Remember to close the relay port in your provider’s security group."
