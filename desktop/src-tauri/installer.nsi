@@ -396,7 +396,21 @@ FunctionEnd
   !include "{{this}}"
 {{/each}}
 
+LangString CheckFirewall ${LANG_SIMPCHINESE} "检查 Windows 防火墙…"
+LangString CheckFirewall ${LANG_ENGLISH} "Checking Windows Firewall…"
+
+!macro SelectUILanguage
+  System::Call 'kernel32::GetUserDefaultUILanguage() i .r0'
+  IntOp $0 $0 & 0x3ff
+  ${If} $0 = 4
+    StrCpy $LANGUAGE ${LANG_SIMPCHINESE}
+  ${Else}
+    StrCpy $LANGUAGE ${LANG_ENGLISH}
+  ${EndIf}
+!macroend
+
 Function .onInit
+  !insertmacro SelectUILanguage
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
     StrCpy $PassiveMode 1
@@ -666,7 +680,7 @@ Function un.onInit
     !insertmacro MULTIUSER_UNINIT
   !endif
 
-  !insertmacro MUI_UNGETLANGUAGE
+  !insertmacro SelectUILanguage
 
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
