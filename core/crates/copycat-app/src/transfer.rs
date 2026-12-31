@@ -50,13 +50,13 @@ pub fn transfer_dto(t: &TransferInfo, members: &[DeviceRecord]) -> TransferDto {
         TransferState::Asking => ("asking", None),
         TransferState::Active => ("active", None),
         TransferState::Done => ("done", None),
-        TransferState::Failed(e) => ("failed", Some(e.clone())),
+        TransferState::Failed(e) => ("failed", Some(crate::lang::localize(e))),
         TransferState::Cancelled => ("cancelled", None),
     };
     TransferDto {
         id: hex::encode(t.id),
         device_id: t.peer.to_string(),
-        device: rec.map_or_else(|| "已移除的设备".to_owned(), |r| r.name.clone()),
+        device: rec.map_or_else(|| crate::lang::pick("已移除的设备", "Removed device").to_owned(), |r| r.name.clone()),
         platform: rec.map_or("other", |r| platform_str(r.platform)),
         outgoing: t.outgoing,
         kind: match t.kind {

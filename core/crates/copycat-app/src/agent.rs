@@ -5,6 +5,7 @@ use copycat_core::{DeviceId, NodeStatus};
 use serde::Serialize;
 
 use crate::dto::platform_str;
+use crate::lang::{localize, pick};
 use crate::transfer::{self, TransferDto};
 use crate::{Host, Res, Service, parse_transfer_id};
 
@@ -56,51 +57,81 @@ fn size(bytes: u64) -> String {
 
 impl AgentTransfer {
     pub fn summary(&self) -> String {
-        let what = format!("{} 个文件，共 {}", self.file_count, size(self.total_bytes));
+        let count = self.file_count;
+        let size = size(self.total_bytes);
+        let what = pick(
+            format!("{count} 个文件，共 {size}"),
+            format!("{count} {}, {size} total", if count == 1 { "file" } else { "files" }),
+        );
+        let device = &self.device;
         match self.state {
-            "done" => format!("已送达「{}」：{what}。", self.device),
-            "failed" => format!("发送到「{}」失败：{}", self.device, self.error.as_deref().unwrap_or("传输中断")),
-            "cancelled" => format!("发送到「{}」已取消。", self.device),
+            "done" => pick(format!("已送达「{device}」：{what}。"), format!("Delivered to {device}: {what}.")),
+            "failed" => {
+                let error = self.error.as_deref().unwrap_or(pick("传输中断", "Transfer interrupted"));
+                pick(format!("发送到「{device}」失败：{error}"), format!("Failed to send to {device}: {error}"))
+            }
+            "cancelled" => pick(format!("发送到「{device}」已取消。"), format!("Transfer to {device} canceled.")),
             state => {
                 let now = match state {
-                    "asking" => "等对方确认接收".to_owned(),
+                    "asking" => pick("等对方确认接收", "Waiting for the recipient to accept").to_owned(),
                     "active" if self.total_bytes > 0 => {
-                        format!("已传 {}%", self.done_bytes.saturating_mul(100) / self.total_bytes)
+                        let percent = self.done_bytes.saturating_mul(100) / self.total_bytes;
+                        pick(format!("已传 {percent}%"), format!("{percent}% sent"))
                     }
-                    _ => "准备中".to_owned(),
+                    _ => pick("准备中", "Preparing").to_owned(),
                 };
-                format!(
-                    "正在后台发送到「{}」：{what}，{now}。完成或失败时 CopyCat 会通知用户，你不需要等待或查询进度，可以直接告诉用户已开始发送。传输 ID：{}",
-                    self.device, self.id
+                pick(
+                    format!(
+                        "正在后台发送到「{device}」：{what}，{now}。完成或失败时 CopyCat 会通知用户，你不需要等待或查询进度，可以直接告诉用户已开始发送。传输 ID：{}",
+                        self.id
+                    ),
+                    format!(
+                        "Sending to {device} in the background: {what}. {now}. CopyCat will notify the user when the transfer finishes or fails. Tell the user the transfer has started. Don’t wait or check progress. Transfer ID: {}",
+                        self.id
+                    ),
                 )
             }
         }
     }
 }
 
-const NO_DEVICE: &str = "没有可用的设备：目标设备要在线，并在 CopyCat 设置中打开“接受 AI 通过 MCP 发送的文件”";
+fn no_device() -> String {
+    pick("没有可用的设备：目标设备要在线，并在 CopyCat 设置中打开“接受 AI 通过 MCP 发送的文件”", "No devices available. Bring the receiving device online and turn on “Accept files sent by AI via MCP” in CopyCat settings.").to_owned()
+}
 
 fn pick_device<'a>(devices: &'a [AgentDevice], wanted: Option<&str>) -> Res<&'a AgentDevice> {
     let Some(wanted) = wanted.map(str::trim).filter(|w| !w.is_empty()) else {
         return match devices {
-            [] => Err(NO_DEVICE.to_owned()),
+            [] => Err(no_device()),
             [one] => Ok(one),
             _ => {
                 let names: Vec<&str> = devices.iter().map(|d| d.name.as_str()).collect();
-                Err(format!("有多台设备可用，请指定 device：{}", names.join("、")))
+                Err(pick(
+                    format!("有多台设备可用，请指定 device：{}", names.join("、")),
+                    format!("Multiple devices available. Specify device: {}", names.join(", ")),
+                ))
             }
         };
     };
     let mut hits = devices.iter().filter(|d| d.id.eq_ignore_ascii_case(wanted) || d.name.eq_ignore_ascii_case(wanted));
     match (hits.next(), hits.next()) {
         (Some(d), None) => Ok(d),
-        (Some(_), Some(_)) => Err(format!("有多台设备都叫 {wanted}，请改用设备 ID")),
-        (None, _) if devices.is_empty() => Err(NO_DEVICE.to_owned()),
+        (Some(_), Some(_)) => Err(pick(
+            format!("有多台设备都叫 {wanted}，请改用设备 ID"),
+            format!("Multiple devices are named {wanted}. Use the device ID instead."),
+        )),
+        (None, _) if devices.is_empty() => Err(no_device()),
         (None, _) => {
             let names: Vec<&str> = devices.iter().map(|d| d.name.as_str()).collect();
-            Err(format!(
-                "{wanted} 不可用（可能不在线或没有打开“接受 AI 通过 MCP 发送的文件”）。可用的设备：{}",
-                names.join("、")
+            Err(pick(
+                format!(
+                    "{wanted} 不可用（可能不在线或没有打开“接受 AI 通过 MCP 发送的文件”）。可用的设备：{}",
+                    names.join("、")
+                ),
+                format!(
+                    "{wanted} is unavailable. It may be offline or have “Accept files sent by AI via MCP” turned off. Available devices: {}",
+                    names.join(", ")
+                ),
             ))
         }
     }
@@ -110,8 +141,14 @@ pub(crate) fn check_limit(status: &NodeStatus, peer: DeviceId, device: &str, lar
     let Some(p) = status.peers.iter().find(|p| p.id == peer) else { return Ok(()) };
     match p.max_file() {
         Some(max) if largest > max => {
-            let link = if p.lan { "局域网" } else { "中转" };
-            Err(format!("有文件超过 {device} 的{link}接收上限（{} MB），可以在该设备的设置中调整", max / (1024 * 1024)))
+            let link = if p.lan { pick("局域网", "LAN") } else { pick("中转", "relay") };
+            let mb = max / (1024 * 1024);
+            Err(pick(
+                format!("有文件超过 {device} 的{link}接收上限（{mb} MB），可以在该设备的设置中调整"),
+                format!(
+                    "A file exceeds the {link} receive limit on {device} ({mb} MB). Adjust it in that device’s settings."
+                ),
+            ))
         }
         _ => Ok(()),
     }
@@ -140,10 +177,13 @@ impl<H: Host> Service<H> {
 
     pub async fn agent_send(&self, device: Option<&str>, paths: Vec<PathBuf>) -> Res<AgentTransfer> {
         if paths.is_empty() {
-            return Err("paths 不能为空".to_owned());
+            return Err(pick("paths 不能为空", "Provide at least one path in paths").to_owned());
         }
         if let Some(p) = paths.iter().find(|p| !Path::is_absolute(p)) {
-            return Err(format!("请使用本机的绝对路径：{}", p.display()));
+            return Err(pick(
+                format!("请使用本机的绝对路径：{}", p.display()),
+                format!("Use an absolute path on this PC: {}", p.display()),
+            ));
         }
         let devices = self.agent_devices().await?;
         let target = pick_device(&devices, device)?;
@@ -157,7 +197,12 @@ impl<H: Host> Service<H> {
 
         let start = Instant::now();
         loop {
-            let t = self.agent_transfer(&id).await.map_err(|e| format!("传输 {id} 已发起，但查不到结果：{e}"))?;
+            let t = self.agent_transfer(&id).await.map_err(|e| {
+                pick(
+                    format!("传输 {id} 已发起，但查不到结果：{e}"),
+                    format!("Transfer {id} started, but its status is unavailable: {}", localize(&e)),
+                )
+            })?;
             if matches!(t.state, "done" | "failed" | "cancelled") || start.elapsed() >= SEND_WAIT {
                 return Ok(t);
             }
@@ -172,7 +217,10 @@ impl<H: Host> Service<H> {
             .into_iter()
             .find(|t| t.id == id && t.outgoing && t.kind == "agent")
             .map(AgentTransfer::from)
-            .ok_or_else(|| "传输不存在（记录可能已被清除）".to_owned())
+            .ok_or_else(|| {
+                pick("传输不存在（记录可能已被清除）", "Transfer not found. The record may have been cleared.")
+                    .to_owned()
+            })
     }
 }
 

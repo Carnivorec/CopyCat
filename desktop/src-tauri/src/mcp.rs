@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use copycat_app::lang::{localize, pick};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
 use rmcp::{ServerHandler, ServiceExt, schemars, tool, tool_handler, tool_router};
@@ -13,7 +14,6 @@ use crate::host::Service;
 
 const MAX_REQUEST: u64 = 1024 * 1024;
 const ERROR_PIPE_BUSY: i32 = 231;
-const NOT_RUNNING: &str = "CopyCat 桌面应用没有运行，请先启动它";
 
 fn pipe_name() -> String {
     let user = std::env::var("USERNAME").unwrap_or_default().to_lowercase();
@@ -75,9 +75,9 @@ async fn handle(conn: NamedPipeServer, svc: Service) {
     let reply = match serde_json::from_str::<Request>(&line) {
         Ok(req) => match run(&svc, req).await {
             Ok(v) => Response::Ok(v),
-            Err(e) => Response::Error(e),
+            Err(e) => Response::Error(localize(&e)),
         },
-        Err(e) => Response::Error(format!("请求无效：{e}")),
+        Err(e) => Response::Error(pick(format!("请求无效：{e}"), format!("Invalid request: {e}"))),
     };
     let mut out = serde_json::to_vec(&reply).expect("可序列化");
     out.push(b'\n');
@@ -99,7 +99,12 @@ async fn run(svc: &Service, req: Request) -> copycat_app::Res<Value> {
     }
 }
 
+fn connection_error(e: std::io::Error) -> String {
+    pick(format!("连接 CopyCat 失败：{e}"), format!("Couldn’t connect to CopyCat: {e}"))
+}
+
 async fn call(req: &Request) -> Result<Value, String> {
+    crate::init_helper_language();
     let name = pipe_name();
     let conn = {
         let mut tries = 0;
@@ -110,19 +115,27 @@ async fn call(req: &Request) -> Result<Value, String> {
                     tries += 1;
                     tokio::time::sleep(Duration::from_millis(50)).await;
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(NOT_RUNNING.to_owned()),
-                Err(e) => return Err(format!("连接 CopyCat 失败：{e}")),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    return Err(pick(
+                        "CopyCat 桌面应用没有运行，请先启动它",
+                        "The CopyCat desktop app isn’t running. Start it first.",
+                    )
+                    .to_owned());
+                }
+                Err(e) => return Err(connection_error(e)),
             }
         }
     };
     let (read, mut write) = tokio::io::split(conn);
     let mut out = serde_json::to_vec(req).map_err(|e| e.to_string())?;
     out.push(b'\n');
-    write.write_all(&out).await.map_err(|e| format!("连接 CopyCat 失败：{e}"))?;
-    write.flush().await.map_err(|e| format!("连接 CopyCat 失败：{e}"))?;
+    write.write_all(&out).await.map_err(connection_error)?;
+    write.flush().await.map_err(connection_error)?;
     let mut line = String::new();
-    BufReader::new(read).read_line(&mut line).await.map_err(|e| format!("连接 CopyCat 失败：{e}"))?;
-    match serde_json::from_str(&line).map_err(|_| "CopyCat 没有返回有效的结果".to_owned())? {
+    BufReader::new(read).read_line(&mut line).await.map_err(connection_error)?;
+    match serde_json::from_str(&line)
+        .map_err(|_| pick("CopyCat 没有返回有效的结果", "CopyCat returned an invalid response").to_owned())?
+    {
         Response::Ok(v) => Ok(v),
         Response::Error(e) => Err(e),
     }
@@ -154,7 +167,7 @@ struct Tools;
 impl Tools {
     #[tool(
         name = "list_devices",
-        description = "列出可以接收文件的设备（手机或其他电脑）：只包含在线且在 CopyCat 中打开了“接受 AI 通过 MCP 发送的文件”的设备。max_file_bytes 是当前线路下单个文件的上限，null 表示不限。",
+        description = pick("列出可以接收文件的设备（手机或其他电脑）：只包含在线且在 CopyCat 中打开了“接受 AI 通过 MCP 发送的文件”的设备。max_file_bytes 是当前线路下单个文件的上限，null 表示不限。", "List phones and other PCs that can receive files. Only online devices with “Accept files sent by AI via MCP” turned on in CopyCat are included. max_file_bytes is the per-file limit for the current connection. A null value means no limit."),
         annotations(read_only_hint = true)
     )]
     async fn list_devices(&self) -> CallToolResult {
@@ -163,7 +176,7 @@ impl Tools {
 
     #[tool(
         name = "send_files",
-        description = "把这台电脑上的文件或文件夹发给用户的一台设备，保存在对方接收目录下的 AI 文件夹。几秒内返回；大文件在后台继续传，完成或失败时 CopyCat 会通知用户，调用返回后任务就算完成，不要等待、轮询或 sleep。只有一台设备可用时 device 可以不填；有多台时报错会列出设备名。"
+        description = pick("把这台电脑上的文件或文件夹发给用户的一台设备，保存在对方接收目录下的 AI 文件夹。几秒内返回；大文件在后台继续传，完成或失败时 CopyCat 会通知用户，调用返回后任务就算完成，不要等待、轮询或 sleep。只有一台设备可用时 device 可以不填；有多台时报错会列出设备名。", "Send files or folders from this PC to one of the user’s devices. Files go into the AI subfolder of its receive folder. Returns within seconds. Large transfers continue in the background. CopyCat notifies the user on completion or failure. Once the call returns, the task is complete. Don’t wait, poll or sleep. Omit device if only one is available. If there are several, the error lists their names.")
     )]
     async fn send_files(&self, Parameters(a): Parameters<SendFilesArgs>) -> CallToolResult {
         let paths = a.paths.into_iter().map(PathBuf::from).collect();
@@ -172,7 +185,7 @@ impl Tools {
 
     #[tool(
         name = "get_transfer",
-        description = "查询 send_files 发起的某次传输是否完成。只在用户主动问起时使用，不要用它等待传输结束。",
+        description = pick("查询 send_files 发起的某次传输是否完成。只在用户主动问起时使用，不要用它等待传输结束。", "Check whether a transfer started by send_files has finished. Use only when the user asks. Don’t use it to wait for completion."),
         annotations(read_only_hint = true)
     )]
     async fn get_transfer(&self, Parameters(a): Parameters<GetTransferArgs>) -> CallToolResult {
@@ -186,7 +199,7 @@ impl ServerHandler for Tools {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("copycat", env!("CARGO_PKG_VERSION")))
             .with_instructions(
-                "CopyCat：把这台电脑上的文件或文件夹发到用户的手机或其他电脑，用户说“发到手机”“传给我”时使用。直接调用 send_files；有多台设备时它会报错并列出设备名，带上 device 重试即可。send_files 返回后告诉用户已发送或已开始发送就行，不要等待或轮询。",
+                pick("CopyCat：把这台电脑上的文件或文件夹发到用户的手机或其他电脑，用户说“发到手机”“传给我”时使用。直接调用 send_files；有多台设备时它会报错并列出设备名，带上 device 重试即可。send_files 返回后告诉用户已发送或已开始发送就行，不要等待或轮询。", "CopyCat sends files or folders from this PC to the user’s phone or another computer. Use it for requests like “send to my phone” or “send it to me”. Call send_files directly. If multiple devices are available, the error lists their names. Retry with device set. When send_files returns, tell the user the files were sent or the transfer has started. Don’t wait or poll."),
             )
     }
 }
@@ -195,6 +208,7 @@ pub fn cli() -> Option<i32> {
     if std::env::args().nth(1).as_deref() != Some("--mcp") {
         return None;
     }
+    crate::init_helper_language();
     let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return Some(1) };
     Some(rt.block_on(async {
         let Ok(service) = Tools.serve(rmcp::transport::stdio()).await else { return 1 };

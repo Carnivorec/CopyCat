@@ -70,6 +70,10 @@ fn to_value<T: serde::Serialize>(r: Res<T>) -> Res<Value> {
     r.map(|v| serde_json::to_value(v).unwrap_or(Value::Null))
 }
 
+pub(crate) fn error(msg: &str) -> String {
+    json!({ "err": copycat_app::lang::localize(msg) }).to_string()
+}
+
 pub async fn handle<H: Host>(svc: &Service<H>, req: &str) -> String {
     let out = match serde_json::from_str::<Request>(req) {
         Err(e) => Err(format!("无法识别的请求：{e}")),
@@ -77,7 +81,7 @@ pub async fn handle<H: Host>(svc: &Service<H>, req: &str) -> String {
     };
     match out {
         Ok(v) => json!({ "ok": v }).to_string(),
-        Err(e) => json!({ "err": e }).to_string(),
+        Err(e) => error(&e),
     }
 }
 
@@ -137,13 +141,14 @@ mod tests {
 
         let ov: Value = serde_json::from_str(&run(r#"{"cmd":"overview"}"#)).unwrap();
         assert_eq!(ov["ok"]["initialized"], false);
+        assert_eq!(ov["ok"]["language"], "en");
         assert_eq!(ov["ok"]["settings"]["deviceName"], "手机");
 
         let err: Value = serde_json::from_str(&run(r#"{"cmd":"createInvite"}"#)).unwrap();
-        assert_eq!(err["err"], "还没有加入设备组");
+        assert_eq!(err["err"], "You haven’t joined a device group yet");
 
         let bad: Value = serde_json::from_str(&run(r#"{"cmd":"joinGroup","uri":"https://x","name":"手机"}"#)).unwrap();
-        assert_eq!(bad["err"], "这不是有效的 CopyCat 配对码");
+        assert_eq!(bad["err"], "Invalid CopyCat pairing code");
 
         let mut s = d.svc.settings();
         s.mailbox = false;
@@ -152,6 +157,6 @@ mod tests {
         assert!(!d.svc.settings().mailbox);
 
         let unknown: Value = serde_json::from_str(&run(r#"{"cmd":"rmRf"}"#)).unwrap();
-        assert!(unknown["err"].as_str().unwrap().starts_with("无法识别的请求"));
+        assert!(unknown["err"].as_str().unwrap().starts_with("Unrecognized request"));
     }
 }

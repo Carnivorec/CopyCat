@@ -12,6 +12,14 @@ mod tray;
 
 use tauri::{AppHandle, Manager, WindowEvent};
 
+pub(crate) fn init_helper_language() {
+    use copycat_app::{Settings, lang};
+    let settings = std::env::var_os("LOCALAPPDATA")
+        .map(|root| Settings::load(&std::path::PathBuf::from(root).join("app.copycat.desktop"), Settings::default))
+        .unwrap_or_default();
+    lang::set(lang::resolve(&settings.language, &copycat_win::system_language()));
+}
+
 pub fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();

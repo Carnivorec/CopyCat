@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod dto;
+pub mod lang;
 pub mod settings;
 pub mod shots;
 pub mod transfer;
@@ -33,6 +34,7 @@ const SHOT_PRUNE_EVERY: Duration = Duration::from_secs(60 * 60);
 pub type Res<T> = Result<T, String>;
 
 pub trait Host: Send + Sync + 'static {
+    fn system_language(&self) -> String;
     fn platform(&self) -> Platform;
     fn default_settings(&self) -> Settings;
     fn master_key(&self, data_dir: &Path) -> Res<[u8; 32]>;
@@ -159,6 +161,7 @@ impl<H: Host> Service<H> {
     pub fn new(host: H, data_dir: PathBuf) -> std::io::Result<Self> {
         std::fs::create_dir_all(&data_dir)?;
         let settings = Settings::load(&data_dir, || host.default_settings());
+        lang::set(lang::resolve(&settings.language, &host.system_language()));
         Ok(Self(Arc::new(Inner {
             host,
             data_dir,
@@ -195,8 +198,13 @@ impl<H: Host> Service<H> {
         self.0.node.lock().await.clone().ok_or_else(|| "还没有加入设备组".to_owned())
     }
 
+    fn refresh_language(&self, s: &Settings) {
+        lang::set(lang::resolve(&s.language, &self.0.host.system_language()));
+    }
+
     fn store_settings(&self, s: Settings) -> Res<()> {
         s.save(&self.0.data_dir).map_err(|e| format!("保存设置失败：{e}"))?;
+        self.refresh_language(&s);
         *self.0.settings.lock().unwrap_or_else(|p| p.into_inner()) = s;
         Ok(())
     }
@@ -381,6 +389,9 @@ impl<H: Host> Service<H> {
     }
 
     fn on_transfer(&self, t: TransferInfo) {
+        if t.state.is_finished() {
+            self.refresh_language(&self.settings());
+        }
         let dto = transfer::transfer_dto(&t, &self.members());
         if t.state == TransferState::Asking && !t.outgoing {
             self.on_offer(dto.clone(), t.id);
@@ -419,8 +430,11 @@ impl<H: Host> Service<H> {
             }
             _ => false,
         };
-        let device =
-            self.members().iter().find(|m| m.id == from).map_or_else(|| "其他设备".to_owned(), |m| m.name.clone());
+        let device = self
+            .members()
+            .iter()
+            .find(|m| m.id == from)
+            .map_or_else(|| lang::pick("其他设备", "Other device").to_owned(), |m| m.name.clone());
         host.emit(UiEvent::SharedText(SharedText { device, text, link, opened }));
     }
 
@@ -572,9 +586,11 @@ impl<H: Host> Service<H> {
 
     pub async fn overview(&self) -> Res<Overview> {
         let settings = self.settings();
+        self.refresh_language(&settings);
         let paused = self.is_paused();
         let Some(node) = self.0.node.lock().await.clone() else {
             return Ok(Overview {
+                language: lang::current(),
                 initialized: false,
                 me: None,
                 relay: None,
@@ -592,6 +608,7 @@ impl<H: Host> Service<H> {
                 .map_err(|e| e.to_string())?;
         let devices = dto::devices(&members, &status);
         Ok(Overview {
+            language: lang::current(),
             initialized: true,
             me: devices.iter().find(|d| d.me).cloned(),
             relay: Some(dto::RelayDto {
@@ -949,6 +966,10 @@ mod tests {
     struct TestHost;
 
     impl Host for TestHost {
+        fn system_language(&self) -> String {
+            "zh-CN".into()
+        }
+
         fn platform(&self) -> Platform {
             Platform::Android
         }

@@ -51,6 +51,7 @@ pub struct RelayDto {
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Overview {
+    pub language: crate::lang::Lang,
     pub initialized: bool,
     pub me: Option<DeviceDto>,
     pub relay: Option<RelayDto>,
@@ -81,7 +82,7 @@ pub struct SpeedDto {
 
 pub fn speed(s: &SpeedInfo, members: &[DeviceRecord]) -> SpeedDto {
     let (target, name) = match s.target {
-        SpeedTarget::Relay => ("relay".to_owned(), "中转服务器".to_owned()),
+        SpeedTarget::Relay => ("relay".to_owned(), crate::lang::pick("中转服务器", "Relay server").to_owned()),
         SpeedTarget::Device(id) => {
             (id.to_string(), members.iter().find(|m| m.id == id).map_or_else(|| id.short(), |m| m.name.clone()))
         }
@@ -91,7 +92,7 @@ pub fn speed(s: &SpeedInfo, members: &[DeviceRecord]) -> SpeedDto {
         SpeedPhase::Upload => ("upload", None),
         SpeedPhase::Download => ("download", None),
         SpeedPhase::Done => ("done", None),
-        SpeedPhase::Failed(e) => ("failed", Some(e.clone())),
+        SpeedPhase::Failed(e) => ("failed", Some(crate::lang::localize(e))),
         SpeedPhase::Cancelled => ("cancelled", None),
     };
     SpeedDto {
@@ -105,7 +106,7 @@ pub fn speed(s: &SpeedInfo, members: &[DeviceRecord]) -> SpeedDto {
         down: s.down,
         rate: s.rate,
         progress: s.progress,
-        note: s.note.clone(),
+        note: s.note.as_deref().map(crate::lang::localize),
     }
 }
 
@@ -156,7 +157,7 @@ pub fn clip(it: &ClipItem, members: &[DeviceRecord], me: DeviceId) -> ClipDto {
     };
     ClipDto {
         id: hex::encode(it.id),
-        device: rec.map_or_else(|| "已移除的设备".to_owned(), |r| r.name.clone()),
+        device: rec.map_or_else(|| crate::lang::pick("已移除的设备", "Removed device").to_owned(), |r| r.name.clone()),
         platform: rec.map_or("other", |r| platform_str(r.platform)),
         mine: it.origin == me,
         time: it.hlc.wall_ms,

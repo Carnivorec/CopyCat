@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::ptr::null_mut;
 use std::sync::OnceLock;
 
+use copycat_app::lang;
 use jni::JNIEnv;
 use jni::objects::{JByteArray, JClass, JIntArray, JObjectArray, JString};
 use jni::sys::jstring;
@@ -33,6 +34,7 @@ pub extern "system" fn Java_app_copycat_daemon_Native_start<'l>(
 ) -> jstring {
     let r = catch_unwind(AssertUnwindSafe(|| -> Result<(), String> {
         crate::init_logging();
+        lang::set(lang::resolve("auto", &crate::daemon::system_language()));
         crate::harden();
         let dir = opt_string(&mut env, &data_dir).ok_or("缺少数据目录")?;
         let key: [u8; 32] =
@@ -47,7 +49,7 @@ pub extern "system" fn Java_app_copycat_daemon_Native_start<'l>(
         DAEMON.set(d).map_err(|_| "守护进程已经启动".to_owned())
     }))
     .unwrap_or_else(|_| Err("启动时发生内部错误".into()));
-    to_jstring(&mut env, r.err())
+    to_jstring(&mut env, r.err().as_deref().map(lang::localize))
 }
 
 #[unsafe(no_mangle)]
@@ -72,8 +74,8 @@ pub extern "system" fn Java_app_copycat_daemon_Native_request<'l>(
 ) -> jstring {
     let out = match (DAEMON.get(), opt_string(&mut env, &request)) {
         (Some(d), Some(req)) => catch_unwind(AssertUnwindSafe(|| d.rt.block_on(ipc::handle(&d.svc, &req))))
-            .unwrap_or_else(|_| r#"{"err":"守护进程内部错误"}"#.to_owned()),
-        _ => r#"{"err":"守护进程尚未启动"}"#.to_owned(),
+            .unwrap_or_else(|_| ipc::error("守护进程内部错误")),
+        _ => ipc::error("守护进程尚未启动"),
     };
     to_jstring(&mut env, Some(out))
 }
@@ -114,7 +116,7 @@ pub extern "system" fn Java_app_copycat_daemon_Native_sendFiles<'l>(
         Ok(d.send_files(&device, out))
     }))
     .unwrap_or_else(|_| Err("守护进程内部错误".into()));
-    let json = r.unwrap_or_else(|e| serde_json::json!({ "err": e }).to_string());
+    let json = r.unwrap_or_else(|e| ipc::error(&e));
     to_jstring(&mut env, Some(json))
 }
 

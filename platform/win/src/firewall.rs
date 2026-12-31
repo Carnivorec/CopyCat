@@ -18,9 +18,12 @@ use windows::core::{BSTR, HSTRING, Interface, PCWSTR, w};
 
 use crate::{Result, WinError};
 
-fn rule_name(exe: &str) -> String {
+pub const RULE_ZH: &str = "CopyCat 局域网直连";
+pub const RULE_EN: &str = "CopyCat Direct LAN";
+
+fn rule_name(exe: &str, prefix: &str) -> String {
     let h = exe.to_lowercase().bytes().fold(0x811c_9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193));
-    format!("CopyCat 局域网直连 {h:08x}")
+    format!("{prefix} {h:08x}")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,18 +147,20 @@ fn any_lan(addrs: &str) -> bool {
 unsafe fn remove_own(policy: &INetFwPolicy2, exe: &str) -> windows::core::Result<()> {
     unsafe {
         let rules = policy.Rules()?;
-        let name = BSTR::from(rule_name(exe));
-        for _ in 0..16 {
-            if rules.Item(&name).is_err() {
-                break;
+        for prefix in [RULE_ZH, RULE_EN] {
+            let name = BSTR::from(rule_name(exe, prefix));
+            for _ in 0..16 {
+                if rules.Item(&name).is_err() {
+                    break;
+                }
+                rules.Remove(&name)?;
             }
-            rules.Remove(&name)?;
         }
         Ok(())
     }
 }
 
-pub fn allow(exe: &Path) -> Result<()> {
+pub fn allow(exe: &Path, prefix: &'static str, description: &'static str) -> Result<()> {
     let exe = exe.to_string_lossy().into_owned();
     with_policy(move |p| unsafe {
         for r in exe_rules(p, &exe).map_err(api)? {
@@ -166,8 +171,8 @@ pub fn allow(exe: &Path) -> Result<()> {
         }
         remove_own(p, &exe).map_err(api)?;
         let r: INetFwRule = CoCreateInstance(&NetFwRule, None, CLSCTX_INPROC_SERVER).map_err(api)?;
-        r.SetName(&BSTR::from(rule_name(&exe))).map_err(api)?;
-        r.SetDescription(&BSTR::from("让同一局域网内的设备直接连到本机（剪贴板与文件同步）")).map_err(api)?;
+        r.SetName(&BSTR::from(rule_name(&exe, prefix))).map_err(api)?;
+        r.SetDescription(&BSTR::from(description)).map_err(api)?;
         r.SetGrouping(&BSTR::from("CopyCat")).map_err(api)?;
         r.SetApplicationName(&BSTR::from(exe.as_str())).map_err(api)?;
         r.SetProtocol(NET_FW_IP_PROTOCOL_UDP.0).map_err(api)?;
@@ -180,8 +185,11 @@ pub fn allow(exe: &Path) -> Result<()> {
 }
 
 pub fn has_own_rule(exe: &Path) -> Result<bool> {
-    let name = rule_name(&exe.to_string_lossy());
-    with_policy(move |p| unsafe { Ok(p.Rules().map_err(api)?.Item(&BSTR::from(name)).is_ok()) })
+    let exe = exe.to_string_lossy().into_owned();
+    with_policy(move |p| unsafe {
+        let rules = p.Rules().map_err(api)?;
+        Ok([RULE_ZH, RULE_EN].iter().any(|prefix| rules.Item(&BSTR::from(rule_name(&exe, prefix))).is_ok()))
+    })
 }
 
 pub fn remove(exe: &Path) -> Result<()> {
@@ -237,8 +245,8 @@ mod tests {
 
     #[test]
     fn rule_name_per_install() {
-        assert_eq!(rule_name(r"C:\A\copycat.exe"), rule_name(r"c:\a\COPYCAT.EXE"));
-        assert_ne!(rule_name(r"C:\A\copycat.exe"), rule_name(r"C:\B\copycat.exe"));
+        assert_eq!(rule_name(r"C:\A\copycat.exe", RULE_ZH), rule_name(r"c:\a\COPYCAT.EXE", RULE_ZH));
+        assert_ne!(rule_name(r"C:\A\copycat.exe", RULE_ZH), rule_name(r"C:\B\copycat.exe", RULE_ZH));
     }
 
     #[test]

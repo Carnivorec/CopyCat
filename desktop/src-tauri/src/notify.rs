@@ -1,11 +1,12 @@
 use copycat_app::SharedText;
 use copycat_app::TransferDto;
+use copycat_app::lang::pick;
 use tauri::AppHandle;
 
 fn what(t: &TransferDto) -> String {
     match (t.count, t.files.first()) {
         (1, Some(f)) => f.name.rsplit('/').next().unwrap_or(&f.name).to_owned(),
-        (n, _) => format!("{n} 个文件"),
+        (n, _) => pick(format!("{n} 个文件"), format!("{n} {}", if n == 1 { "file" } else { "files" })),
     }
 }
 
@@ -18,19 +19,24 @@ pub fn transfer(app: &AppHandle, t: &TransferDto, copied: bool) {
                 app,
                 &format!(
                     "{} {}{}",
-                    if t.kind == "agent" { "AI 发来" } else { "已收到" },
+                    if t.kind == "agent" { pick("AI 发来", "AI sent") } else { pick("已收到", "Received") },
                     what(t),
-                    if copied { "，已复制" } else { "" }
+                    if copied { pick("，已复制", " · Copied") } else { "" }
                 ),
-                &format!("来自 {} · 保存在 {dir}", t.device),
+                &pick(format!("来自 {} · 保存在 {dir}", t.device), format!("From {} · Saved in {dir}", t.device)),
                 target.map(|p| Box::new(move || reveal(&p)) as Box<dyn Fn() + Send>),
             );
         }
-        (true, "done") if t.text.is_none() => show(app, &format!("已发送给 {}", t.device), &what(t), None),
+        (true, "done") if t.text.is_none() => {
+            show(app, &pick(format!("已发送给 {}", t.device), format!("Sent to {}", t.device)), &what(t), None)
+        }
         (_, "failed") => show(
             app,
-            &format!("{} {} 失败", if t.outgoing { "发送给" } else { "接收自" }, t.device),
-            t.error.as_deref().unwrap_or("传输中断"),
+            &pick(
+                format!("{} {} 失败", if t.outgoing { "发送给" } else { "接收自" }, t.device),
+                format!("Failed to {} {}", if t.outgoing { "send to" } else { "receive from" }, t.device),
+            ),
+            t.error.as_deref().unwrap_or(pick("传输中断", "Transfer interrupted")),
             None,
         ),
         _ => {}
@@ -40,9 +46,19 @@ pub fn transfer(app: &AppHandle, t: &TransferDto, copied: bool) {
 pub fn shared(app: &AppHandle, s: &SharedText) {
     let preview: String = s.text.chars().take(80).collect();
     if s.opened {
-        show(app, &format!("已打开 {} 分享的链接", s.device), s.link.as_deref().unwrap_or_default(), None);
+        show(
+            app,
+            &pick(format!("已打开 {} 分享的链接", s.device), format!("Opened the link shared by {}", s.device)),
+            s.link.as_deref().unwrap_or_default(),
+            None,
+        );
     } else {
-        show(app, &format!("{} 分享了文字，已复制", s.device), &preview, None);
+        show(
+            app,
+            &pick(format!("{} 分享了文字，已复制", s.device), format!("Copied text shared by {}", s.device)),
+            &preview,
+            None,
+        );
     }
 }
 

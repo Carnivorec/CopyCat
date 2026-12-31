@@ -67,7 +67,28 @@ impl AndroidHost {
     }
 }
 
+#[cfg(target_os = "android")]
+pub(crate) fn system_language() -> String {
+    let mut value = [0; libc::PROP_VALUE_MAX as usize];
+    for key in [c"persist.sys.locale", c"ro.product.locale"] {
+        let len = unsafe { libc::__system_property_get(key.as_ptr(), value.as_mut_ptr()) };
+        if len > 0 {
+            return unsafe { std::ffi::CStr::from_ptr(value.as_ptr()) }.to_string_lossy().into_owned();
+        }
+    }
+    String::new()
+}
+
+#[cfg(not(target_os = "android"))]
+pub(crate) fn system_language() -> String {
+    String::new()
+}
+
 impl Host for AndroidHost {
+    fn system_language(&self) -> String {
+        system_language()
+    }
+
     fn platform(&self) -> Platform {
         Platform::Android
     }
@@ -191,7 +212,7 @@ impl Daemon {
         let r = self.rt.block_on(async move { svc.send_open_files(device, files).await });
         match r {
             Ok(id) => serde_json::json!({ "ok": id }).to_string(),
-            Err(e) => serde_json::json!({ "err": e }).to_string(),
+            Err(e) => crate::ipc::error(&e),
         }
     }
 

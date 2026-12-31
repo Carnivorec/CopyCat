@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use copycat_app::Res;
+use copycat_app::lang::{localize, pick};
 use copycat_win::firewall::{self, State, Status};
 use serde::Serialize;
 
@@ -9,11 +10,22 @@ pub fn cli() -> Option<i32> {
     if args.next()? != "--firewall" {
         return None;
     }
+    crate::init_helper_language();
     let Ok(exe) = std::env::current_exe() else { return Some(1) };
     Some(match args.next().as_deref() {
         Some("allow") => match firewall::status(&exe) {
             Ok(Status { state: State::Open, .. }) => 0,
-            _ if firewall::is_admin() => i32::from(firewall::allow(&exe).is_err()),
+            _ if firewall::is_admin() => i32::from(
+                firewall::allow(
+                    &exe,
+                    pick(firewall::RULE_ZH, firewall::RULE_EN),
+                    pick(
+                        "让同一局域网内的设备直接连到本机（剪贴板与文件同步）",
+                        "Allow devices on the same LAN to connect directly to this PC to sync the clipboard and files",
+                    ),
+                )
+                .is_err(),
+            ),
             _ => elevate(&exe, "--firewall allow"),
         },
         Some("remove") => match firewall::has_own_rule(&exe) {
@@ -41,7 +53,8 @@ pub struct FirewallView {
 }
 
 fn exe() -> Res<PathBuf> {
-    std::env::current_exe().map_err(|e| format!("找不到程序路径：{e}"))
+    std::env::current_exe()
+        .map_err(|e| pick(format!("找不到程序路径：{e}"), format!("Couldn’t find the app path: {e}")))
 }
 
 fn view(s: Status) -> FirewallView {
@@ -55,7 +68,12 @@ fn view(s: Status) -> FirewallView {
 }
 
 fn query() -> Res<Status> {
-    firewall::status(&exe()?).map_err(|e| format!("读取防火墙规则失败：{e}"))
+    firewall::status(&exe()?).map_err(|e| {
+        pick(
+            format!("读取防火墙规则失败：{e}"),
+            format!("Couldn’t read the firewall rules: {}", localize(&e.to_string())),
+        )
+    })
 }
 
 pub fn log_status() {
@@ -79,9 +97,19 @@ pub async fn firewall_allow() -> Res<FirewallView> {
         let exe = exe()?;
         match firewall::run_elevated(&exe, "--firewall allow") {
             Ok(Some(0)) => {}
-            Ok(None) => return Err("已取消".to_owned()),
-            Ok(Some(code)) => return Err(format!("修改防火墙规则失败（退出码 {code}）")),
-            Err(e) => return Err(format!("无法以管理员身份运行：{e}")),
+            Ok(None) => return Err(pick("已取消", "Canceled").to_owned()),
+            Ok(Some(code)) => {
+                return Err(pick(
+                    format!("修改防火墙规则失败（退出码 {code}）"),
+                    format!("Couldn’t change the firewall rules (exit code {code})"),
+                ));
+            }
+            Err(e) => {
+                return Err(pick(
+                    format!("无法以管理员身份运行：{e}"),
+                    format!("Couldn’t run as administrator: {}", localize(&e.to_string())),
+                ));
+            }
         }
         let s = query()?;
         tracing::info!(state = ?s.state, "已放行 Windows 防火墙");

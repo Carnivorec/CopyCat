@@ -15,6 +15,15 @@ pub mod time;
 #[cfg(windows)]
 pub mod watcher;
 
+#[cfg(windows)]
+pub fn system_language() -> String {
+    use windows_sys::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
+    use windows_sys::Win32::System::SystemServices::LOCALE_NAME_MAX_LENGTH;
+    let mut name = [0u16; LOCALE_NAME_MAX_LENGTH as usize];
+    let len = unsafe { LCIDToLocaleName(GetUserDefaultUILanguage().into(), name.as_mut_ptr(), name.len() as i32, 0) };
+    String::from_utf16_lossy(&name[..(len as usize).saturating_sub(1)])
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum WinError {
     #[error("剪贴板被其他程序占用")]

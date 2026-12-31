@@ -68,12 +68,16 @@ pub fn take_paths(app: &AppHandle) -> Vec<String> {
         .unwrap_or_default()
 }
 
+pub fn title() -> &'static str {
+    copycat_app::lang::pick("发送文件 · CopyCat", "Send files · CopyCat")
+}
+
 pub fn show(app: &AppHandle) {
     let w = match app.get_webview_window(LABEL) {
         Some(w) => w,
         None => {
             let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
-                .title("发送文件 · CopyCat")
+                .title(title())
                 .inner_size(520.0, 620.0)
                 .resizable(false)
                 .maximizable(false)

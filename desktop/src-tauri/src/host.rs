@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use copycat_app::lang::pick;
 use copycat_app::{Host, Res, Settings, TransferDto, UiEvent};
 use copycat_core::{ClipItem, Platform};
 use tauri::{AppHandle, Emitter, Manager};
@@ -16,6 +17,10 @@ pub struct DesktopHost {
 }
 
 impl Host for DesktopHost {
+    fn system_language(&self) -> String {
+        copycat_win::system_language()
+    }
+
     fn platform(&self) -> Platform {
         Platform::Windows
     }
@@ -45,6 +50,12 @@ impl Host for DesktopHost {
         let app = &self.app;
         let _ = match ev {
             UiEvent::Changed(what) => {
+                if what == "settings" {
+                    crate::tray::refresh(app);
+                    if let Some(w) = app.get_webview_window(crate::sendwin::LABEL) {
+                        let _ = w.set_title(crate::sendwin::title());
+                    }
+                }
                 if what == "status"
                     && let Some(svc) = app.try_state::<Service>()
                 {
@@ -81,13 +92,16 @@ impl Host for DesktopHost {
         let what = if t.count == 1 {
             t.files.first().map_or_else(String::new, |f| f.name.clone())
         } else {
-            format!("{} 个文件", t.count)
+            pick(format!("{} 个文件", t.count), format!("{} files", t.count))
         };
         let start = copycat_app_receive_dir(&self.app);
         self.app
             .dialog()
             .file()
-            .set_title(format!("保存 {} 发来的 {what}（取消则拒绝接收）", t.device))
+            .set_title(pick(
+                format!("保存 {} 发来的 {what}（取消则拒绝接收）", t.device),
+                format!("Save {what} from {} (cancel to decline)", t.device),
+            ))
             .set_directory(start)
             .pick_folder(move |p| {
                 let _ = tx.send(p);

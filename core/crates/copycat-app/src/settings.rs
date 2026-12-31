@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
+    pub language: String,
     pub device_name: String,
     pub sync_images: bool,
     pub lan_enabled: bool,
@@ -32,6 +33,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            language: "auto".into(),
             device_name: String::new(),
             sync_images: true,
             lan_enabled: true,
@@ -178,6 +180,7 @@ mod tests {
         std::fs::write(dir.path().join(FILE), r#"{"deviceName":"旧版"}"#).unwrap();
         let s = Settings::load(dir.path(), Settings::default);
         assert_eq!(s.device_name, "旧版");
+        assert_eq!(s.language, "auto");
         assert_eq!((s.receive_max_lan_mb, s.receive_max_relay_mb), (1024, 300));
         assert!(!s.agent_files);
     }

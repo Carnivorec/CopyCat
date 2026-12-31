@@ -1,3 +1,4 @@
+use copycat_app::lang::pick;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Wry};
@@ -7,18 +8,23 @@ use crate::host::Service;
 const TRAY_ID: &str = "main";
 
 pub struct TrayItems {
+    show: MenuItem<Wry>,
+    send: MenuItem<Wry>,
     pause: CheckMenuItem<Wry>,
+    pause_hour: MenuItem<Wry>,
+    quit: MenuItem<Wry>,
 }
 
 pub fn build(app: &tauri::App) -> tauri::Result<()> {
-    let show = MenuItem::with_id(app, "show", "显示 CopyCat", true, None::<&str>)?;
-    let send = MenuItem::with_id(app, "send", "发送文件…", true, None::<&str>)?;
-    let pause = CheckMenuItem::with_id(app, "pause", "暂停同步", true, false, None::<&str>)?;
-    let pause_hour = MenuItem::with_id(app, "pause-hour", "暂停 1 小时", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, "show", "", true, None::<&str>)?;
+    let send = MenuItem::with_id(app, "send", "", true, None::<&str>)?;
+    let pause = CheckMenuItem::with_id(app, "pause", "", true, false, None::<&str>)?;
+    let pause_hour = MenuItem::with_id(app, "pause-hour", "", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "", true, None::<&str>)?;
     let menu =
         Menu::with_items(app, &[&show, &send, &pause, &pause_hour, &PredefinedMenuItem::separator(app)?, &quit])?;
-    app.manage(TrayItems { pause: pause.clone() });
+    app.manage(TrayItems { show, send, pause, pause_hour, quit });
+    refresh(app.handle());
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("CopyCat")
@@ -56,11 +62,25 @@ pub fn build(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+pub fn refresh(app: &AppHandle) {
+    let items = app.state::<TrayItems>();
+    let _ = items.show.set_text(pick("显示 CopyCat", "Show CopyCat"));
+    let _ = items.send.set_text(pick("发送文件…", "Send files…"));
+    let _ = items.pause.set_text(pick("暂停同步", "Pause sync"));
+    let _ = items.pause_hour.set_text(pick("暂停 1 小时", "Pause for 1 hour"));
+    let _ = items.quit.set_text(pick("退出", "Quit"));
+    sync_pause(app, app.state::<Service>().is_paused());
+}
+
 pub fn sync_pause(app: &AppHandle, paused: bool) {
     if let Some(items) = app.try_state::<TrayItems>() {
         let _ = items.pause.set_checked(paused);
     }
     if let Some(t) = app.tray_by_id(TRAY_ID) {
-        let _ = t.set_tooltip(Some(if paused { "CopyCat · 已暂停" } else { "CopyCat" }));
+        let _ = t.set_tooltip(Some(if paused {
+            pick("CopyCat · 已暂停", "CopyCat · Sync paused")
+        } else {
+            "CopyCat"
+        }));
     }
 }
