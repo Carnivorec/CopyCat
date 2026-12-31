@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowRight, CircleAlert } from "lucide-react";
 import { useApp } from "./App";
+import { getLang, tr, type Lang } from "./i18n";
 import { mo, P } from "./spring";
 
 type Mode = "join" | "create";
@@ -36,6 +37,9 @@ export function Onboarding() {
     const m = mo(ink.current!);
     ink.current!.style.width = `${b.offsetWidth}px`;
     m.X.to(b.offsetLeft, P.bouncy);
+  }, [mode, ov.language]);
+
+  useLayoutEffect(() => {
     const f = mo(form.current!);
     f.X.set(mode === "join" ? -24 : 24);
     f.X.to(0, P.bouncy);
@@ -55,7 +59,7 @@ export function Onboarding() {
 
   const submit = async () => {
     if (!name.trim()) {
-      setErr("请给这台设备起个名字");
+      setErr(tr("请给这台设备起个名字"));
       return shake();
     }
     setBusy(true);
@@ -74,49 +78,66 @@ export function Onboarding() {
     }
   };
 
+  const switchTo = async (language: Lang) => {
+    try {
+      const { settings } = await api.overview();
+      await api.saveSettings({ ...settings, language });
+      refresh();
+    } catch (e) {
+      setErr(String(e));
+    }
+  };
+
   const ready = mode === "join" ? uri.trim().startsWith("copycat://") : true;
 
   return (
     <div className="onboard">
       <section className="brand">
-        <div className="meta"><b>欢迎</b><span className="mono">01 / 设置</span></div>
+        <div className="meta"><b>{tr("欢迎")}</b><span className="mono">{tr("01 / 设置")}</span></div>
         <div className="word" ref={word} style={{ marginTop: 18 }}>CopyCat</div>
         <div className="rule" ref={rule} />
         <p>
-          在所有设备之间，
+          {tr("在所有设备之间，")}
           <br />
-          同步剪贴板。
+          {tr("同步剪贴板。")}
         </p>
+        <div className="langs">
+          {([["zh", "简体中文"], ["en", "English"]] as const).map(([v, name]) => (
+            <button key={v} className={getLang() === v ? "on" : ""} aria-pressed={getLang() === v} onClick={() => getLang() !== v && switchTo(v)}>
+              {name}
+            </button>
+          ))}
+        </div>
         <div className="foot">
-          内容在设备之间端到端加密：局域网内直接连接，经中转服务器时它也只能看到密文。配对需要扫码，并在两台设备上核对确认码。
+          {tr("内容在设备之间端到端加密：局域网内直接连接，经中转服务器时它也只能看到密文。配对需要扫码，并在两台设备上核对确认码。")}
         </div>
       </section>
       <section className="form">
         <div className="tabs" ref={tabs}>
-          <button data-m="create" className={mode === "create" ? "on" : ""} onClick={() => setMode("create")}>创建设备组</button>
-          <button data-m="join" className={mode === "join" ? "on" : ""} onClick={() => setMode("join")}>加入设备组</button>
+          <button data-m="create" className={mode === "create" ? "on" : ""} onClick={() => setMode("create")}>{tr("创建设备组")}</button>
+          <button data-m="join" className={mode === "join" ? "on" : ""} onClick={() => setMode("join")}>{tr("加入设备组")}</button>
           <span className="ink" ref={ink} />
         </div>
         <div ref={form}>
           <label className="field">
-            <span>本机名称</span>
+            <span>{tr("本机名称")}</span>
             <input className="cjk" value={name} onChange={(e) => setName(e.target.value)} maxLength={32} spellCheck={false} />
           </label>
           {mode === "join" ? (
             <label className="field">
-              <span>配对码<em>在已加入的设备上点“添加设备”获取</em></span>
+              <span>{tr("配对码")}<em>{tr("在已加入的设备上点“添加设备”获取")}</em></span>
               <textarea rows={3} value={uri} onChange={(e) => setUri(e.target.value)} placeholder="copycat://pair?…" spellCheck={false} />
             </label>
           ) : (
             <ol className="steps">
-              <li><b>01</b>在本机创建设备组，不需要服务器。</li>
-              <li><b>02</b>在“设备”页点“添加设备”，同一局域网内的手机或电脑扫码即可加入。</li>
-              <li><b>03</b>需要跨网络同步时，再到“设置 → 中转服务器”生成部署密钥，把导出的部署包放到 VPS 上运行。</li>
+              <li><b>01</b>{tr("在本机创建设备组，不需要服务器。")}</li>
+              <li><b>02</b>{tr("在“设备”页点“添加设备”，同一局域网内的手机或电脑扫码即可加入。")}</li>
+              <li><b>03</b>{tr("需要跨网络同步时，再到“设置 → 中转服务器”生成部署密钥，把导出的部署包放到 VPS 上运行。")}</li>
             </ol>
           )}
           <div className="go">
             <button className="btn-primary" disabled={busy || !ready} onClick={submit}>
-              {busy ? (mode === "join" ? "正在连接…" : "正在创建…") : mode === "join" ? "加入" : "创建设备组"}
+              {busy ? (mode === "join" ? tr("正在连接…") : tr("正在创建…")) : mode === "join" ? tr("加入") : tr("创建设备组")}
               {!busy && <ArrowRight />}
             </button>
           </div>
@@ -125,9 +146,9 @@ export function Onboarding() {
           )}
           {sas && busy && (
             <div className="sas">
-              <div className="meta"><b>确认码</b><span className="mono">请在邀请方核对</span></div>
+              <div className="meta"><b>{tr("确认码")}</b><span className="mono">{tr("请在邀请方核对")}</span></div>
               <div className="code">{sas.slice(0, 3)} {sas.slice(3)}</div>
-              <p>请确认邀请方屏幕上显示的确认码与这里一致，并在那边点同意。</p>
+              <p>{tr("请确认邀请方屏幕上显示的确认码与这里一致，并在那边点同意。")}</p>
             </div>
           )}
         </div>

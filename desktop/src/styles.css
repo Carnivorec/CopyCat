@@ -10,6 +10,7 @@
   --pad: clamp(28px, 4vw, 48px);
   --gap: 24px;
 }
+:root[lang="en"] { --cjk: "Schibsted Grotesk Variable", "Noto Sans SC Variable", "Microsoft YaHei UI", sans-serif; }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body, #root { height: 100%; }
@@ -224,6 +225,10 @@ svg.lucide { width: 1em; height: 1em; stroke-width: 1.75; flex: none; }
 .onboard .brand .rule { width: 62%; margin-top: 22px; }
 .onboard .brand p { font-family: var(--cjk); font-weight: 700; font-size: 22px; margin-top: 22px; line-height: 1.4; }
 .onboard .brand .foot { margin-top: auto; font-family: var(--cjk); font-size: 12.5px; color: #666; line-height: 1.7; max-width: 30em; }
+.onboard .langs { display: flex; gap: 18px; margin-top: 26px; font-size: 13px; }
+.onboard .langs button { color: var(--mute); font-weight: 500; padding-bottom: 3px; border-bottom: 2px solid transparent; }
+.onboard .langs button:hover { color: var(--ink); }
+.onboard .langs button.on { color: var(--ink); font-weight: 700; border-color: var(--red); }
 .onboard .form { grid-column: 8 / span 5; display: flex; flex-direction: column; padding-top: 6px; }
 .tabs { display: flex; gap: 22px; border-bottom: 2px solid var(--ink); position: relative; }
 .tabs button { font-family: var(--cjk); font-weight: 700; font-size: 16px; padding: 0 0 10px; color: #b8b8b8; }
@@ -339,10 +344,10 @@ svg.lucide { width: 1em; height: 1em; stroke-width: 1.75; flex: none; }
 .mb-input { font-family: var(--mono); font-size: 13px; display: inline-flex; gap: 6px; align-items: baseline; border-bottom: 2px solid var(--ink); }
 .mb-input input { width: 64px; border: 0; outline: 0; background: none; font-family: var(--mono); font-size: 15px; font-weight: 600; text-align: right; padding: 2px 0; }
 .limit-input { display: inline-flex; align-items: center; gap: 18px; flex: none; }
-.dir { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 360px; min-width: 0; }
+.dir { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 400px; min-width: 0; }
 .dir .v { max-width: 360px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; }
-.dir-ops { display: flex; gap: 16px; }
-.dir-ops button { font-family: var(--cjk); font-size: 13px; font-weight: 700; display: inline-flex; gap: 5px; align-items: center; }
+.dir-ops { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 16px; }
+.dir-ops button { font-family: var(--cjk); font-size: 13px; font-weight: 700; display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; }
 .dir-ops button:hover, .dir-ops button.armed { color: var(--red); }
 .dir-ops button:disabled { color: var(--mute); cursor: default; }
 

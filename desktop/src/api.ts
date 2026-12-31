@@ -1,4 +1,6 @@
 export type Platform = "windows" | "android" | "other";
+export type { Lang, LangPref } from "./i18n";
+import type { Lang, LangPref } from "./i18n";
 export type Kind = "text" | "otp" | "link" | "code" | "image" | "other";
 
 export const VIEW: "main" | "send" =
@@ -32,6 +34,7 @@ export interface Clip {
 }
 
 export interface Settings {
+  language: LangPref;
   deviceName: string;
   syncImages: boolean;
   lanEnabled: boolean;
@@ -78,6 +81,7 @@ export interface Transfer {
 }
 
 export interface Overview {
+  language: Lang;
   initialized: boolean;
   me: Device | null;
   relay: { addr: string; configured: boolean; connected: boolean; enabled: boolean } | null;

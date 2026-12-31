@@ -4,6 +4,7 @@ import { AppCtx, Toast, useApp } from "./App";
 import { api as apiPromise, type Api, type Device, type Overview, type Transfer } from "./api";
 import { baseName, fmtEta, fmtRate, fmtSize, fmtTime } from "./format";
 import { useFlip, useNudge } from "./motion";
+import { setLang, tr } from "./i18n";
 import { mo, P } from "./spring";
 
 const MB = 1024 * 1024;
@@ -20,7 +21,7 @@ type PanelProps = {
   onSent?(ds: Device[]): void;
 };
 
-const names = (ds: Device[]) => ds.map((d) => d.name).join("、");
+const names = (ds: Device[]) => ds.map((d) => d.name).join(tr("、"));
 
 const maxFile = (d: Device) => (d.lan ? d.maxFileLan : d.relay ? d.maxFileRelay : null);
 const overLimit = (d: Device, size: number) => {
@@ -90,7 +91,7 @@ export function SendPanel({ paths, setPaths, over, compact, onSent }: PanelProps
         await api.sendPaths(d.id, paths);
         ok.push(d);
       } catch (e) {
-        failed.push(targets.length > 1 ? `${d.name}：${String(e)}` : String(e));
+        failed.push(targets.length > 1 ? tr("{0}：{1}", d.name, String(e)) : String(e));
       }
     }
     setBusy(false);
@@ -102,21 +103,21 @@ export function SendPanel({ paths, setPaths, over, compact, onSent }: PanelProps
     }
     setPicked(new Set(targets.filter((d) => !ok.includes(d)).map((d) => d.id)));
     setConfirm(false);
-    setErr((ok.length ? `已开始发送给 ${names(ok)}。` : "") + failed.join("；"));
+    setErr((ok.length ? tr("已开始发送给 {0}。", names(ok)) : "") + failed.join(tr("；")));
   };
 
   const one = targets.length === 1 ? targets[0] : null;
   const label = !others.length
-    ? "没有可发送的设备"
+    ? tr("没有可发送的设备")
     : !targets.length
-      ? "选择要发送的设备"
+      ? tr("选择要发送的设备")
       : confirm
-        ? `确认经中转发送 ${sum ? fmtSize(sum.total) : ""}`
+        ? tr("确认经中转发送 {0}", sum ? fmtSize(sum.total) : "")
         : !one
-          ? `发送给 ${targets.length} 台设备`
+          ? tr("发送给 {0} 台设备", targets.length)
           : one.lan || one.relay
-            ? `发送给 ${one.name}`
-            : `等 ${one.name} 上线后发送`;
+            ? tr("发送给 {0}", one.name)
+            : tr("等 {0} 上线后发送", one.name);
   const plural = targets.length > 1;
 
   return (
@@ -124,35 +125,35 @@ export function SendPanel({ paths, setPaths, over, compact, onSent }: PanelProps
       <div className={`drop ${paths.length ? "has" : ""} ${over ? "over" : ""}`} ref={zone}>
         {paths.length === 0 ? (
           <div className="drop-empty">
-            <b>拖入文件或文件夹</b>
-            <button onClick={add}><Plus />选择文件</button>
+            <b>{tr("拖入文件或文件夹")}</b>
+            <button onClick={add}><Plus />{tr("选择文件")}</button>
           </div>
         ) : (
           <>
             <div className="drop-count">
               <span className="n">{sum?.count ?? "…"}</span>
-              <span>个文件<br /><em className="mono">{sum ? fmtSize(sum.total) : "统计中"}</em></span>
+              <span>{tr("个文件", sum?.count ?? 0)}<br /><em className="mono">{sum ? fmtSize(sum.total) : tr("统计中")}</em></span>
             </div>
             <ul className="drop-list">
               {paths.map((p) => (
                 <li key={p} title={p}>
                   <span>{baseName(p)}</span>
-                  <button aria-label={`移除 ${baseName(p)}`} title="移除" onClick={() => setPaths(paths.filter((x) => x !== p))}>
+                  <button aria-label={tr("移除 {0}", baseName(p))} title={tr("移除")} onClick={() => setPaths(paths.filter((x) => x !== p))}>
                     <X />
                   </button>
                 </li>
               ))}
             </ul>
             <div className="drop-ops">
-              <button onClick={add}><Plus />添加</button>
-              <button onClick={() => setPaths([])}><X />清空</button>
+              <button onClick={add}><Plus />{tr("添加")}</button>
+              <button onClick={() => setPaths([])}><X />{tr("清空")}</button>
             </div>
           </>
         )}
       </div>
       <div className="targets">
         <h4>
-          <span>发送给{others.length > 1 ? "（可多选）" : ""}</span>
+          <span>{others.length > 1 ? tr("发送给（可多选）") : tr("发送给")}</span>
           <span className="mono">{others.length > 1 ? `${targets.length} / ${others.length} SELECTED` : `${others.length} ${others.length === 1 ? "DEVICE" : "DEVICES"}`}</span>
         </h4>
         <div className="target-list">
@@ -166,23 +167,23 @@ export function SendPanel({ paths, setPaths, over, compact, onSent }: PanelProps
             >
               <span className="sq" />
               <b>{d.name}</b>
-              <span className={`st ${d.lan ? "lan" : d.relay ? "relay" : ""}`}>{d.lan ? "局域网" : d.relay ? "经中转" : "离线"}</span>
+              <span className={`st ${d.lan ? "lan" : d.relay ? "relay" : ""}`}>{d.lan ? tr("局域网") : d.relay ? tr("经中转") : tr("离线")}</span>
             </button>
           ))}
-          {others.length === 0 && <div className="list-empty">还没有其他设备，先在“设备”页添加。</div>}
+          {others.length === 0 && <div className="list-empty">{tr("还没有其他设备，先在“设备”页添加。")}</div>}
         </div>
         {err ? (
           <div className="send-note err">{err}</div>
         ) : tooBig.length ? (
           <div className="send-note err">
-            有文件超过 {tooBig.map((d) => `${d.name} 的接收上限（${fmtSize(maxFile(d) ?? 0)}）`).join("、")}，可以在对方的设置中调整。
+            {tr("有文件超过 {0}，可以在对方的设置中调整。", tooBig.map((d) => tr("{0} 的接收上限（{1}）", d.name, fmtSize(maxFile(d) ?? 0))).join(tr("、")))}
           </div>
         ) : confirm ? (
-          <div className="send-note warn">只能经中转服务器发送，会占用服务器流量。再点一次确认。</div>
+          <div className="send-note warn">{tr("只能经中转服务器发送，会占用服务器流量。再点一次确认。")}</div>
         ) : needConfirm ? (
-          <div className="send-note">{plural ? `${names(viaRelay)} 不在同一局域网，将经中转服务器发送。` : "不在同一局域网，将经中转服务器发送。"}</div>
+          <div className="send-note">{plural ? tr("{0} 不在同一局域网，将经中转服务器发送。", names(viaRelay)) : tr("不在同一局域网，将经中转服务器发送。")}</div>
         ) : plural && offline.length ? (
-          <div className="send-note">{names(offline)} 不在线，上线后自动发送。</div>
+          <div className="send-note">{tr("{0} 不在线，上线后自动发送。", names(offline))}</div>
         ) : null}
         <button ref={go} className={`btn-primary send-go ${confirm ? "confirm" : ""}`} disabled={!targets.length || !sum || busy || tooBig.length > 0} onClick={send}>
           <span>{label}</span>
@@ -199,26 +200,26 @@ function title(t: Transfer): string {
   const top = first.split("/")[0];
   if (t.count === 1) return baseName(first);
   if (first.includes("/") && t.files.every((f) => f.name.startsWith(top + "/"))) return top;
-  return `${baseName(first)} 等`;
+  return tr("{0} 等", baseName(first));
 }
 
 function status(t: Transfer, online: boolean): [string, string] {
   const pct = t.total ? Math.floor((t.done / t.total) * 100) : 0;
   switch (t.state) {
     case "preparing":
-      return ["正在准备", "计算校验值"];
+      return [tr("正在准备"), tr("计算校验值")];
     case "waiting":
-      return t.outgoing ? [online ? "等待对方" : "等对方上线", t.done ? `${pct}%` : ""] : ["已暂停", `${pct}%`];
+      return t.outgoing ? [online ? tr("等待对方") : tr("等对方上线"), t.done ? `${pct}%` : ""] : [tr("已暂停"), `${pct}%`];
     case "asking":
-      return ["等待确认", "选择保存位置"];
+      return [tr("等待确认"), tr("选择保存位置")];
     case "active":
       return [`${pct}%`, t.rate ? `${fmtRate(t.rate)} · ${fmtEta((t.total - t.done) / t.rate)}` : ""];
     case "done":
-      return [t.outgoing ? "已送达" : t.text !== null ? "已收到" : "已保存", fmtTime(t.finished ?? t.time)];
+      return [t.outgoing ? tr("已送达") : t.text !== null ? tr("已收到") : tr("已保存"), fmtTime(t.finished ?? t.time)];
     case "failed":
-      return ["失败", t.error ?? ""];
+      return [tr("失败"), t.error ?? ""];
     case "cancelled":
-      return ["已取消", fmtTime(t.finished ?? t.time)];
+      return [tr("已取消"), fmtTime(t.finished ?? t.time)];
   }
 }
 
@@ -237,28 +238,28 @@ function TransferRow({ t, index }: { t: Transfer; index: number }) {
     if (bar.current) mo(bar.current).SX.set(pct);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const size = t.text !== null ? `${t.text.length} 字` : `${t.count > 1 ? `${t.count} 个文件 · ` : ""}${fmtSize(t.total)}`;
+  const size = t.text !== null ? tr("{0} 字", t.text.length) : t.count > 1 ? tr("{0} 个文件 · {1}", t.count, fmtSize(t.total)) : fmtSize(t.total);
   return (
     <div className={`row xfer ${t.state}`} data-id={t.id}>
       <span className="ix">{String(index).padStart(2, "0")}</span>
       <div className="xf-name">
         <span className="tx">
-          <span className="k">{t.kind === "screenshot" ? "截图" : t.kind === "agent" ? "AI" : t.text !== null ? "分享" : t.outgoing ? "发送" : "接收"}</span>
+          <span className="k">{t.kind === "screenshot" ? tr("截图") : t.kind === "agent" ? "AI" : t.text !== null ? tr("分享") : t.outgoing ? tr("发送") : tr("接收")}</span>
           {title(t)}
         </span>
         <small className="mono">{size}</small>
       </div>
       <span className="dv">
         {t.outgoing ? <ArrowUpRight /> : <ArrowDownLeft />} {t.device}
-        <small className="mono">{running(t) ? (t.lan ? "局域网" : "中转") : ""}</small>
+        <small className="mono">{running(t) ? (t.lan ? tr("局域网") : tr("中转")) : ""}</small>
       </span>
       <div className="xf-st">
         <b>{main}</b>
         <small title={sub}>{sub}</small>
         {running(t) ? (
-          <button onClick={() => api.cancelTransfer(t.id).catch((e) => toast(String(e)))}>{t.state === "asking" ? "拒绝" : "取消"}</button>
+          <button onClick={() => api.cancelTransfer(t.id).catch((e) => toast(String(e)))}>{t.state === "asking" ? tr("拒绝") : tr("取消")}</button>
         ) : !t.outgoing && t.state === "done" && t.text === null ? (
-          <button onClick={() => api.revealTransfer(t.id).catch((e) => toast(String(e)))}><FolderOpen />打开</button>
+          <button onClick={() => api.revealTransfer(t.id).catch((e) => toast(String(e)))}><FolderOpen />{tr("打开")}</button>
         ) : null}
       </div>
       {running(t) && <i className="xf-bar" ref={bar} />}
@@ -275,18 +276,18 @@ export function TransferPage() {
   return (
     <div className="page">
       <div className="meta">
-        <b>文件</b>
-        <span className="mono">{hotkey ? `${hotkey} 随时发送` : ""}</span>
+        <b>{tr("文件")}</b>
+        <span className="mono">{hotkey ? tr("{0} 随时发送", hotkey) : ""}</span>
       </div>
-      <h1 className="page-title" style={{ marginTop: 14 }}>传输</h1>
-      <SendPanel compact paths={pending} setPaths={setPending} over={over} onSent={(ds) => toast(`正在发送给 ${names(ds)}`)} />
+      <h1 className="page-title" style={{ marginTop: 14 }}>{tr("传输")}</h1>
+      <SendPanel compact paths={pending} setPaths={setPending} over={over} onSent={(ds) => toast(tr("正在发送给 {0}", names(ds)))} />
       <div className="list-head xfer-head">
         <span>No.</span>
-        <span>内容</span>
-        <span>设备</span>
+        <span>{tr("内容")}</span>
+        <span>{tr("设备")}</span>
         <span className="st-head">
-          {done > 0 && <button className="clear" onClick={() => api.clearTransfers().catch((e) => toast(String(e)))}>清除已结束</button>}
-          状态
+          {done > 0 && <button className="clear" onClick={() => api.clearTransfers().catch((e) => toast(String(e)))}>{tr("清除已结束")}</button>}
+          {tr("状态")}
         </span>
       </div>
       <div className="list" ref={box}>
@@ -295,7 +296,7 @@ export function TransferPage() {
         ))}
         {ov.transfers.length === 0 && (
           <div className="list-empty">
-            还没有传输记录。收到的文件保存在 <span className="mono">{ov.receiveDir}</span>
+            {tr("还没有传输记录。收到的文件保存在")} <span className="mono">{ov.receiveDir}</span>
           </div>
         )}
       </div>
@@ -317,7 +318,14 @@ export function SendApp() {
 
   useEffect(() => {
     if (!api) return;
-    const load = () => api.overview().then(setOv).catch(() => {});
+    const load = () =>
+      api
+        .overview()
+        .then((o) => {
+          setLang(o.language);
+          setOv(o);
+        })
+        .catch(() => {});
     const takeSelected = () =>
       api
         .takeSendPaths()
@@ -372,20 +380,20 @@ export function SendApp() {
     <AppCtx.Provider value={ctx}>
       <div className="app send-app">
         <header className="titlebar" data-tauri-drag-region>
-          <div className="wm"><i />发送文件</div>
+          <div className="wm"><i />{tr("发送文件")}</div>
           <div className="right">
-            <div className="state">ESC 收起</div>
+            <div className="state">{tr("ESC 收起")}</div>
             <div className="wc">
-              <button className="x" onClick={() => api.win.hide()} aria-label="收起"><X /></button>
+              <button className="x" onClick={() => api.win.hide()} aria-label={tr("收起")}><X /></button>
             </div>
           </div>
         </header>
         <div className="send-body">
           {sent ? (
             <div className="send-done">
-              <b>已开始发送</b>
-              <span>发给 {sent}。进度见主窗口的“传输”页，完成后会有系统通知。</span>
-              <button className="btn-ghost" onClick={() => api.showMain()}>打开主窗口</button>
+              <b>{tr("已开始发送")}</b>
+              <span>{tr("发给 {0}。进度见主窗口的“传输”页，完成后会有系统通知。", sent)}</span>
+              <button className="btn-ghost" onClick={() => api.showMain()}>{tr("打开主窗口")}</button>
             </div>
           ) : (
             <SendPanel paths={paths} setPaths={setPaths} over={over} onSent={(ds) => setSent(names(ds))} />

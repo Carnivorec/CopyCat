@@ -1,6 +1,12 @@
 import type { Api, Clip, Device, Events, Firewall, Kind, Overview, Settings, Speed, Transfer } from "./api";
+import { getLang } from "./i18n";
 
 const q = new URLSearchParams(location.search);
+const systemLang = getLang();
+const L = (zh: string, en: string) => (systemLang === "en" ? en : zh);
+const PC = L("台式机", "Desktop");
+const PHONE = L("示例手机", "Phone");
+const LAPTOP = L("笔记本", "Laptop");
 let fw = (q.get("fw") ?? "open") as Firewall["state"];
 const listeners = new Map<string, Set<(p: unknown) => void>>();
 function emit<E extends keyof Events>(e: E, p: Events[E]) {
@@ -8,23 +14,23 @@ function emit<E extends keyof Events>(e: E, p: Events[E]) {
 }
 
 const devices: Device[] = [
-  { id: "aaaa", short: "c4y7imnr", name: "台式机", platform: "windows", me: true, relay: false, lan: false, screenshots: false, maxFileLan: null, maxFileRelay: null },
-  { id: "bbbb", short: "q2kd8fha", name: "示例手机", platform: "android", me: false, relay: true, lan: true, screenshots: true, maxFileLan: 1024 * 1024 * 1024, maxFileRelay: 300 * 1024 * 1024 },
-  { id: "cccc", short: "m3n0pwla", name: "笔记本", platform: "windows", me: false, relay: true, lan: false, screenshots: false, maxFileLan: 1024 * 1024 * 1024, maxFileRelay: 300 * 1024 * 1024 },
+  { id: "aaaa", short: "c4y7imnr", name: PC, platform: "windows", me: true, relay: false, lan: false, screenshots: false, maxFileLan: null, maxFileRelay: null },
+  { id: "bbbb", short: "q2kd8fha", name: PHONE, platform: "android", me: false, relay: true, lan: true, screenshots: true, maxFileLan: 1024 * 1024 * 1024, maxFileRelay: 300 * 1024 * 1024 },
+  { id: "cccc", short: "m3n0pwla", name: LAPTOP, platform: "windows", me: false, relay: true, lan: false, screenshots: false, maxFileLan: 1024 * 1024 * 1024, maxFileRelay: 300 * 1024 * 1024 },
 ];
 
 const POOL: [string, Kind, string | null][] = [
   ["bbbb", "otp", "482913"],
-  ["aaaa", "text", "会议纪要：周五 14:00，三楼会议室，记得带上打印好的方案"],
+  ["aaaa", "text", L("会议纪要：周五 14:00，三楼会议室，记得带上打印好的方案", "Meeting notes: Friday 14:00, room 3, bring the printed deck")],
   ["cccc", "link", "github.com/Carnivorec/CopyCat/releases"],
   ["aaaa", "code", "cargo test --workspace"],
   ["bbbb", "image", null],
   ["cccc", "text", "Zürich · Basel · Bern"],
-  ["bbbb", "text", "今晚七点，老地方见"],
+  ["bbbb", "text", L("今晚七点，老地方见", "See you at 7, usual place")],
   ["aaaa", "link", "https://docs.rs/quinn/latest/quinn/"],
-  ["cccc", "otp", "您的验证码是 730165，五分钟内有效"],
+  ["cccc", "otp", L("您的验证码是 730165，五分钟内有效", "Your code is 730165. It expires in 5 minutes")],
   ["aaaa", "text", "Grid systems in graphic design — Josef Müller-Brockmann"],
-  ["bbbb", "text", "快递柜取件码 8-2-0-4，东门第三排"],
+  ["bbbb", "text", L("快递柜取件码 8-2-0-4，东门第三排", "Locker 8-2-0-4, east gate, third row")],
   ["cccc", "code", "git push origin main"],
 ];
 
@@ -66,7 +72,8 @@ const fakeSetup = () => ({
   compose: `services:\n  relay:\n    environment:\n      COPYCAT_RELAY_KEY: "${relayKey}"\n`,
 });
 let settings: Settings = {
-  deviceName: "台式机",
+  language: "auto",
+  deviceName: PC,
   syncImages: true,
   lanEnabled: true,
   mailbox: true,
@@ -93,7 +100,7 @@ function transfer(p: Partial<Transfer>): Transfer {
   return {
     id: String(++tseq).padStart(32, "0"),
     deviceId: "bbbb",
-    device: "示例手机",
+    device: PHONE,
     platform: "android",
     outgoing: false,
     kind: "files",
@@ -119,10 +126,10 @@ let transfers: Transfer[] = q.has("notransfers")
   : [
       transfer({
         outgoing: true,
-        device: "笔记本",
+        device: LAPTOP,
         deviceId: "cccc",
         platform: "windows",
-        files: [{ name: "季度报告/正文.docx", size: 2 * MB }, { name: "季度报告/附图/图1.png", size: 1 * MB }],
+        files: [{ name: L("季度报告/正文.docx", "Quarterly report/Report.docx"), size: 2 * MB }, { name: L("季度报告/附图/图1.png", "Quarterly report/Figures/Figure 1.png"), size: 1 * MB }],
         count: 38,
         total: 812 * MB,
         done: 301 * MB,
@@ -134,11 +141,11 @@ let transfers: Transfer[] = q.has("notransfers")
         time: Date.now() - 40_000,
         finished: null,
       }),
-      transfer({ text: "看看这个 https://example.com/xYz 很有意思", files: [], count: 0, total: 40, done: 40 }),
+      transfer({ text: L("看看这个 https://example.com/xYz 很有意思", "Take a look at https://example.com/xYz"), files: [], count: 0, total: 40, done: 40 }),
       transfer({
         outgoing: true,
         kind: "screenshot",
-        files: [{ name: "截图_20261005_141502.png", size: 2.6 * MB }],
+        files: [{ name: L("截图_20261005_141502.png", "Screenshot_20261005_141502.png"), size: 2.6 * MB }],
         total: 2.6 * MB,
         done: 2.6 * MB,
         saved: [],
@@ -149,11 +156,11 @@ let transfers: Transfer[] = q.has("notransfers")
       transfer({}),
       transfer({
         outgoing: true,
-        files: [{ name: "安装包.exe", size: 96 * MB }],
+        files: [{ name: L("安装包.exe", "Installer.exe"), size: 96 * MB }],
         total: 96 * MB,
         done: 12 * MB,
         state: "failed",
-        error: "对方取消了接收",
+        error: L("对方取消了接收", "The other device canceled receiving"),
         saved: [],
         dir: null,
         time: Date.now() - 50 * 60_000,
@@ -178,6 +185,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function overview(): Overview {
   return {
+    language: settings.language === "auto" ? systemLang : settings.language,
     initialized,
     me: initialized ? devices[0] : null,
     relay: initialized
@@ -231,7 +239,7 @@ function mockSpeed(target: string) {
   clearInterval(speedTimer);
   const d = devices.find((x) => x.id === target);
   const r = SPEED_SAMPLE[target] ?? SPEED_SAMPLE.cccc;
-  const base: Speed = { target, name: d?.name ?? "中转服务器", phase: "latency", error: null, lan: r.lan, latency: null, up: null, down: null, rate: 0, progress: 0, note: null };
+  const base: Speed = { target, name: d?.name ?? L("中转服务器", "Relay server"), phase: "latency", error: null, lan: r.lan, latency: null, up: null, down: null, rate: 0, progress: 0, note: null };
   const t0 = Date.now();
   const SPAN = 3000;
   speedRow = base;
@@ -258,10 +266,10 @@ export function mockApi(): Api {
   if (q.has("speed"))
     setTimeout(() => {
       const r = SPEED_SAMPLE.relay;
-      emit("cc:speed", { target: "relay", name: "中转服务器", phase: "done", error: null, lan: false, latency: r.latency, up: r.up, down: null, rate: 0, progress: 1, note: "中转服务器版本较旧，升级后才能测下载速度" });
+      emit("cc:speed", { target: "relay", name: L("中转服务器", "Relay server"), phase: "done", error: null, lan: false, latency: r.latency, up: r.up, down: null, rate: 0, progress: 1, note: L("中转服务器版本较旧，升级后才能测下载速度", "The relay is out of date. Update it to test download speed") });
       const b = SPEED_SAMPLE.bbbb;
-      emit("cc:speed", { target: "bbbb", name: "示例手机", phase: "download", error: null, lan: true, latency: b.latency, up: b.up, down: null, rate: b.down * 0.93, progress: 0.71, note: null });
-      emit("cc:speed", { target: "cccc", name: "笔记本", phase: "failed", error: "测速期间线路发生了变化，请重试", lan: false, latency: 81.7, up: null, down: null, rate: 0, progress: 0.3, note: null });
+      emit("cc:speed", { target: "bbbb", name: PHONE, phase: "download", error: null, lan: true, latency: b.latency, up: b.up, down: null, rate: b.down * 0.93, progress: 0.71, note: null });
+      emit("cc:speed", { target: "cccc", name: LAPTOP, phase: "failed", error: L("测速期间线路发生了变化，请重试", "The route changed during the test. Try again"), lan: false, latency: 81.7, up: null, down: null, rate: 0, progress: 0.3, note: null });
     }, 200);
   return {
     overview: async () => overview(),
@@ -273,7 +281,7 @@ export function mockApi(): Api {
       emit("cc:changed", "node");
     },
     joinGroup: async (a) => {
-      if (!a.uri.startsWith("copycat://pair?")) throw "这不是有效的 CopyCat 配对码";
+      if (!a.uri.startsWith("copycat://pair?")) throw L("这不是有效的 CopyCat 配对码", "This isn't a valid CopyCat pairing code");
       await sleep(700);
       emit("cc:join-sas", "482 913".replace(" ", ""));
       await sleep(2600);
@@ -282,7 +290,7 @@ export function mockApi(): Api {
     },
     createInvite: async () => {
       await sleep(300);
-      setTimeout(() => emit("cc:pair-request", { name: "示例手机 Pro", platform: "android", sas: "305718" }), 5000);
+      setTimeout(() => emit("cc:pair-request", { name: `${PHONE} Pro`, platform: "android", sas: "305718" }), 5000);
       return { uri: "copycat://pair?v=1&id=c4y7imnr…", matrix: fakeQr() };
     },
     respondPairing: async () => {
@@ -302,7 +310,7 @@ export function mockApi(): Api {
     },
     copyItem: async (id) => {
       const it = history.find((h) => h.id === id);
-      if (it) history = [{ ...it, id: String(++seq).padStart(32, "0"), time: Date.now(), mine: true, device: "台式机" }, ...history.filter((h) => h.id !== id)];
+      if (it) history = [{ ...it, id: String(++seq).padStart(32, "0"), time: Date.now(), mine: true, device: PC }, ...history.filter((h) => h.id !== id)];
       emit("cc:changed", "history");
     },
     forgetItem: async (id) => {
@@ -406,14 +414,14 @@ export function mockApi(): Api {
     },
     revealTransfer: async () => {},
     openReceiveDir: async () => {},
-    pickFiles: async () => ["C:\\Users\\me\\Pictures\\旅行照片.zip"],
-    pickFolder: async () => "D:\\收件箱",
+    pickFiles: async () => [L("C:\\Users\\me\\Pictures\\旅行照片.zip", "C:\\Users\\me\\Pictures\\Trip photos.zip")],
+    pickFolder: async () => L("D:\\收件箱", "D:\\Inbox"),
     showSend: async () => {},
-    takeSendPaths: async () => (q.has("selected") ? ["C:\\Users\\me\\Desktop\\报价单.pdf", "C:\\Users\\me\\Pictures\\旅行照片"] : []),
+    takeSendPaths: async () => (q.has("selected") ? [L("C:\\Users\\me\\Desktop\\报价单.pdf", "C:\\Users\\me\\Desktop\\Quote.pdf"), L("C:\\Users\\me\\Pictures\\旅行照片", "C:\\Users\\me\\Pictures\\Trip photos")] : []),
     showMain: async () => {},
     onDrop: async (cb) => {
-      const many = Array.from({ length: 14 }, (_, i) => `C:\\Users\\me\\Desktop\\素材\\现场照片_${String(i + 1).padStart(2, "0")}${i === 3 ? "_很长很长的文件名用来检查省略号是否正常显示_最终版" : ""}.jpg`);
-      const two = ["C:\\Users\\me\\Desktop\\设计稿 v3", "C:\\Users\\me\\Desktop\\会议录音.m4a"];
+      const many = Array.from({ length: 14 }, (_, i) => `C:\\Users\\me\\Desktop\\${L("素材", "Footage")}\\${L("现场照片", "Site photo")}_${String(i + 1).padStart(2, "0")}${i === 3 ? L("_很长很长的文件名用来检查省略号是否正常显示_最终版", "_a very long file name that checks how the ellipsis behaves_final") : ""}.jpg`);
+      const two = [L("C:\\Users\\me\\Desktop\\设计稿 v3", "C:\\Users\\me\\Desktop\\Design v3"), L("C:\\Users\\me\\Desktop\\会议录音.m4a", "C:\\Users\\me\\Desktop\\Meeting.m4a")];
       if (q.has("drop")) setTimeout(() => cb({ over: false, paths: q.get("drop") === "many" ? many : two }), 300);
       return () => {};
     },
