@@ -111,7 +111,7 @@ export function Onboarding() {
             <ol className="steps">
               <li><b>01</b>在本机创建设备组，不需要服务器。</li>
               <li><b>02</b>在“设备”页点“添加设备”，同一局域网内的手机或电脑扫码即可加入。</li>
-              <li><b>03</b>需要跨网络同步时，再到“设置 → 中转服务器”生成部署密钥，填进 VPS 的 compose.yml。</li>
+              <li><b>03</b>需要跨网络同步时，再到“设置 → 中转服务器”生成部署密钥，把导出的部署包放到 VPS 上运行。</li>
             </ol>
           )}
           <div className="go">

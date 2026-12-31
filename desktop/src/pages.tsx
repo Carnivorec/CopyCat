@@ -582,7 +582,7 @@ function InvitePanel() {
         <div className="meta"><b>配对码</b><span className="mono">单次有效</span></div>
         <h3 style={{ marginTop: 10 }}>用新设备扫描二维码</h3>
         <p>
-          手机：打开 CopyCat，选择“扫码加入”。<br />
+          手机：打开 CopyCat，点“扫描电脑上的二维码”。<br />
           电脑：复制下面的配对码，在新电脑上选择“加入设备组”并粘贴。<br />
           对方连上后，这里会弹出确认码，请核对两边一致再同意。
         </p>
